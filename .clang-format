@@ -1,0 +1,41 @@
+---
+BasedOnStyle: LLVM
+
+# Четыре пробела на уровень вложенности.
+IndentWidth: 4
+TabWidth: 4
+
+# Не используем табуляцию.
+UseTab: Never
+
+# Открывающая фигурная скобка
+# располагается на отдельной строке.
+BreakBeforeBraces: Allman
+
+# Ограничение длины строки.
+ColumnLimit: 100
+
+# Указатели записываем рядом с типом:
+# std::string* value;
+PointerAlignment: Left
+DerivePointerAlignment: false
+
+# Аналогичное оформление ссылок:
+# std::string& value;
+ReferenceAlignment: Left
+
+# Вложенные пространства имён.
+NamespaceIndentation: All
+
+# Не сокращаем функции до одной строки.
+AllowShortFunctionsOnASingleLine: None
+
+# Не сокращаем условные конструкции.
+AllowShortIfStatementsOnASingleLine: Never
+
+# Не сокращаем циклы.
+AllowShortLoopsOnASingleLine: false
+
+# Сортировка подключаемых заголовков.
+SortIncludes: CaseSensitive
+...

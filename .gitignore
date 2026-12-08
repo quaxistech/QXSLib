@@ -1,0 +1,53 @@
+# Результаты сборки.
+/build/
+/out/
+/cmake-build-*/
+
+# Временные файлы CMake.
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+CMakeUserPresets.json
+
+# Скомпилированные файлы и библиотеки.
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+
+# Результаты тестирования и покрытия кода.
+/Testing/
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+
+# Локальные конфиденциальные данные.
+/secrets/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Локальные журналы и базы данных.
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Временные файлы редакторов.
+.cache/
+*.swp
+*.swo
+*~
