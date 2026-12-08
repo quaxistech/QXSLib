@@ -25,6 +25,24 @@ option(
 )
 
 # ============================================================
+# Дополнительные компоненты библиотеки.
+# ============================================================
+
+# При самостоятельной сборке QXSLib компоненты JSON и Config
+# включаются по умолчанию.
+#
+# При подключении библиотеки к другому проекту потребитель
+# должен явно указать, нужны ли ему эти компоненты.
+#
+# Таким образом, приложение, использующее только QXS::core,
+# не обязано устанавливать Boost.JSON.
+option(
+    QXSLIB_BUILD_JSON
+    "Build QXSLib JSON and config components"
+    ${PROJECT_IS_TOP_LEVEL}
+)
+
+# ============================================================
 # Основное ядро библиотеки.
 # ============================================================
 
@@ -106,6 +124,142 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             -Wconversion
             -Wshadow
     )
+
+endif()
+
+# ============================================================
+# JSON и Config.
+# ============================================================
+
+if(QXSLIB_BUILD_JSON)
+
+    # Если родительский проект уже подключил Boost.JSON,
+    # используем существующую цель.
+    #
+    # Это позволяет избежать повторного поиска зависимости
+    # и конфликтующих вариантов её подключения.
+    if(NOT TARGET Boost::json)
+
+        # CONFIG означает использование конфигурационного пакета,
+        # предоставленного установленной библиотекой Boost.
+        #
+        # REQUIRED останавливает конфигурацию CMake,
+        # если необходимый компонент не найден.
+        #
+        # 1.83 — минимальная версия, с которой проверена
+        # используемая реализация в доступном окружении.
+        # На основной машине используется Boost 1.90.
+        find_package(
+            Boost
+            1.83
+            CONFIG
+            REQUIRED
+            COMPONENTS json
+        )
+
+    endif()
+
+
+    # ========================================================
+    # JSON.
+    # ========================================================
+
+    add_library(
+        qxs_json
+        STATIC
+            src/json/json.cpp
+    )
+
+    add_library(
+        QXS::json
+        ALIAS
+        qxs_json
+    )
+
+    # PUBLIC используется намеренно.
+    #
+    # Публичные заголовки qxs_json содержат:
+    #
+    # - qxs::Result;
+    # - boost::json::value;
+    # - другие типы Boost.JSON.
+    #
+    # Следовательно, потребители должны автоматически
+    # получать соответствующие заголовки и зависимости.
+    target_link_libraries(
+        qxs_json
+        PUBLIC
+            QXS::core
+            Boost::json
+    )
+
+
+    # ========================================================
+    # Config.
+    # ========================================================
+
+    add_library(
+        qxs_config
+        STATIC
+            src/config/config.cpp
+    )
+
+    add_library(
+        QXS::config
+        ALIAS
+        qxs_config
+    )
+
+    # Config зависит от JSON.
+    #
+    # QXS::core и Boost::json будут переданы транзитивно
+    # через публичные зависимости QXS::json.
+    target_link_libraries(
+        qxs_config
+        PUBLIC
+            QXS::json
+    )
+
+
+    # ========================================================
+    # Общие свойства новых целей.
+    # ========================================================
+
+    # foreach позволяет выполнить одинаковый набор настроек
+    # для нескольких CMake targets без дублирования кода.
+    foreach(target IN ITEMS qxs_json qxs_config)
+
+        target_compile_features(
+            ${target}
+            PUBLIC
+                cxx_std_23
+        )
+
+        set_target_properties(
+            ${target}
+            PROPERTIES
+                CXX_EXTENSIONS OFF
+                CXX_SCAN_FOR_MODULES OFF
+                POSITION_INDEPENDENT_CODE ON
+        )
+
+        # Предупреждения относятся только к собственным
+        # исходным файлам соответствующей библиотеки.
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+            target_compile_options(
+                ${target}
+                PRIVATE
+                    -Wall
+                    -Wextra
+                    -Wpedantic
+                    -Wconversion
+                    -Wshadow
+            )
+
+        endif()
+
+    endforeach()
 
 endif()
 
@@ -192,4 +346,65 @@ if(QXSLIB_BUILD_TESTS)
         PROPERTIES
             TIMEOUT 20
     )
+endif()
+
+# ============================================================
+# Тестирование JSON и Config.
+# ============================================================
+
+# Тест создаётся только при выполнении двух условий:
+#
+# 1. Сборка тестов QXSLib включена.
+# 2. Компоненты JSON и Config включены.
+if(QXSLIB_BUILD_TESTS AND QXSLIB_BUILD_JSON)
+
+    add_executable(
+        qxslib_json_config_test
+        tests/unit/json_config_test.cpp
+    )
+
+    # Достаточно подключить QXS::config.
+    #
+    # Остальные библиотеки будут подключены автоматически
+    # через транзитивные зависимости.
+    target_link_libraries(
+        qxslib_json_config_test
+        PRIVATE
+            QXS::config
+    )
+
+    set_target_properties(
+        qxslib_json_config_test
+        PROPERTIES
+            CXX_EXTENSIONS OFF
+            CXX_SCAN_FOR_MODULES OFF
+    )
+
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+        target_compile_options(
+            qxslib_json_config_test
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wconversion
+                -Wshadow
+        )
+
+    endif()
+
+    # enable_testing() уже вызывается
+    # в существующем блоке QXSLIB_BUILD_TESTS.
+    add_test(
+        NAME qxslib.json_config
+        COMMAND qxslib_json_config_test
+    )
+
+    set_tests_properties(
+        qxslib.json_config
+        PROPERTIES
+            TIMEOUT 20
+    )
+
 endif()
