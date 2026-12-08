@@ -43,6 +43,24 @@ option(
 )
 
 # ============================================================
+# Журналирование.
+#
+# При самостоятельной сборке QXSLib модуль включён.
+#
+# При подключении библиотеки к приложению потребитель
+# самостоятельно выбирает необходимость QXS::log.
+#
+# Отключённый модуль не требует spdlog и не создаёт
+# фоновых потоков.
+# ============================================================
+
+option(
+    QXSLIB_BUILD_LOG
+    "Build QXSLib logging component"
+    ${PROJECT_IS_TOP_LEVEL}
+)
+
+# ============================================================
 # Основное ядро библиотеки.
 # ============================================================
 
@@ -406,5 +424,156 @@ if(QXSLIB_BUILD_TESTS AND QXSLIB_BUILD_JSON)
         PROPERTIES
             TIMEOUT 20
     )
+
+endif()
+
+# ============================================================
+# Log.
+# ============================================================
+
+if(QXSLIB_BUILD_LOG)
+
+    # Используем существующую CMake-цель, если spdlog
+    # уже предоставлен родительским проектом.
+    #
+    # Совместимость заголовков дополнительно проверяется
+    # непосредственно в src/log/log.cpp.
+    if(NOT TARGET spdlog::spdlog)
+
+        find_package(
+            spdlog
+            1.15.3
+            CONFIG
+            REQUIRED
+        )
+
+    endif()
+
+    # FindThreads предоставляет переносимую CMake-цель
+    # для системной поддержки потоков.
+    find_package(Threads REQUIRED)
+
+    # ========================================================
+    # Статическая библиотека журналирования.
+    # ========================================================
+
+    add_library(
+        qxs_log
+        STATIC
+            src/log/log.cpp
+            src/log/event_format.cpp
+    )
+
+    add_library(
+        QXS::log
+        ALIAS
+        qxs_log
+    )
+
+    # PUBLIC:
+    #
+    # Публичный заголовок log.hpp использует qxs::Result
+    # и spdlog::sink_ptr.
+    #
+    # Следовательно, заголовки и соответствующие зависимости
+    # должны автоматически получать потребители QXS::log.
+    #
+    # PRIVATE:
+    #
+    # Threads относится к реализации нашего компонента.
+    # CMake сохраняет необходимую линковочную зависимость
+    # статической библиотеки.
+    target_link_libraries(
+        qxs_log
+        PUBLIC
+            QXS::core
+            spdlog::spdlog
+        PRIVATE
+            Threads::Threads
+    )
+
+    target_compile_features(
+        qxs_log
+        PUBLIC
+            cxx_std_23
+    )
+
+    set_target_properties(
+        qxs_log
+        PROPERTIES
+            CXX_EXTENSIONS OFF
+            CXX_SCAN_FOR_MODULES OFF
+            POSITION_INDEPENDENT_CODE ON
+    )
+
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+        target_compile_options(
+            qxs_log
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wconversion
+                -Wshadow
+        )
+
+    endif()
+
+    # ========================================================
+    # Автоматическое тестирование Log.
+    # ========================================================
+
+    if(QXSLIB_BUILD_TESTS)
+
+        add_executable(
+            qxslib_log_test
+            tests/unit/log_test.cpp
+        )
+
+        target_link_libraries(
+            qxslib_log_test
+            PRIVATE
+                QXS::log
+        )
+
+        set_target_properties(
+            qxslib_log_test
+            PROPERTIES
+                CXX_EXTENSIONS OFF
+                CXX_SCAN_FOR_MODULES OFF
+        )
+
+        if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+            target_compile_options(
+                qxslib_log_test
+                PRIVATE
+                    -Wall
+                    -Wextra
+                    -Wpedantic
+                    -Wconversion
+                    -Wshadow
+            )
+
+        endif()
+
+        add_test(
+            NAME qxslib.log
+            COMMAND qxslib_log_test
+        )
+
+        # Защита от зависания конкурентных тестов.
+        #
+        # TIMEOUT применяется только к тестовому процессу.
+        # Это не обещание аналогичного дедлайна shutdown
+        # в приложении.
+        set_tests_properties(
+            qxslib.log
+            PROPERTIES
+                TIMEOUT 60
+        )
+
+    endif()
 
 endif()
