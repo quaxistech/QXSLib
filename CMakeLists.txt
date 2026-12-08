@@ -28,11 +28,16 @@ option(
 # Основное ядро библиотеки.
 # ============================================================
 
-# Создаём статическую библиотеку qxs_core.
+# Основные компоненты объединены в одну статическую библиотеку.
+# Они не требуют дополнительных сторонних зависимостей.
 add_library(
     qxs_core
     STATIC
         src/core/version.cpp
+        src/core/error.cpp
+        src/time/time.cpp
+        src/filesystem/filesystem.cpp
+        src/secrets/secrets.cpp
 )
 
 # Создаём альтернативное имя цели.
@@ -138,5 +143,53 @@ if(QXSLIB_BUILD_TESTS)
         NAME qxslib.core
         COMMAND qxs_core_test
     )
+    # Тестируем универсальные компоненты фундаментального ядра.
+    add_executable(
+        qxslib_foundation_test
+        tests/unit/foundation_test.cpp
+    )
 
+    # Тест использует тот же публичный интерфейс,
+    # что и внешнее приложение.
+    target_link_libraries(
+        qxslib_foundation_test
+        PRIVATE
+            QXS::core
+    )
+
+    set_target_properties(
+        qxslib_foundation_test
+        PROPERTIES
+            CXX_EXTENSIONS OFF
+            CXX_SCAN_FOR_MODULES OFF
+    )
+
+    # Предупреждения проверяем и в коде новых тестов.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+        target_compile_options(
+            qxslib_foundation_test
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wconversion
+                -Wshadow
+        )
+
+    endif()
+
+    # Регистрируем отдельный тест фундаментального ядра.
+    add_test(
+        NAME qxslib.foundation
+        COMMAND qxslib_foundation_test
+    )
+
+    # Защищаем автоматическое тестирование от бесконечного ожидания,
+    # например при регрессии работы с FIFO.
+    set_tests_properties(
+        qxslib.foundation
+        PROPERTIES
+            TIMEOUT 20
+    )
 endif()
