@@ -9,12 +9,16 @@ option(QXSLIB_BUILD_LOG "Build QXSLib logging component" ${PROJECT_IS_TOP_LEVEL}
 option(QXSLIB_BUILD_NET "Build QXSLib network foundation" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_HTTP "Build QXSLib asynchronous HTTP client" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_WEBSOCKET "Build QXSLib asynchronous WebSocket client" ${PROJECT_IS_TOP_LEVEL})
+option(QXSLIB_BUILD_SERVER "Build QXSLib asynchronous HTTP and WebSocket server" ${PROJECT_IS_TOP_LEVEL})
 
 if(QXSLIB_BUILD_HTTP AND NOT QXSLIB_BUILD_NET)
     message(FATAL_ERROR "QXSLIB_BUILD_HTTP requires QXSLIB_BUILD_NET")
 endif()
 if(QXSLIB_BUILD_WEBSOCKET AND NOT QXSLIB_BUILD_NET)
     message(FATAL_ERROR "QXSLIB_BUILD_WEBSOCKET requires QXSLIB_BUILD_NET")
+endif()
+if(QXSLIB_BUILD_SERVER AND NOT QXSLIB_BUILD_NET)
+    message(FATAL_ERROR "QXSLIB_BUILD_SERVER requires QXSLIB_BUILD_NET")
 endif()
 
 # Общие свойства сохраняют прежние настройки отдельных targets. PUBLIC
@@ -194,6 +198,41 @@ if(QXSLIB_BUILD_WEBSOCKET)
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/websocket_fixture.py
                     $<TARGET_FILE:qxslib_websocket_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
             set_tests_properties(qxslib.websocket_${mode} PROPERTIES TIMEOUT 100)
+        endforeach()
+    endif()
+endif()
+
+if(QXSLIB_BUILD_SERVER)
+    # Сервер использует Boost.Asio/Beast и OpenSSL, предоставляемые Net.
+    # Клиентские HTTP и WebSocket targets не нужны. Не меняем флаги
+    # родительского проекта и не требуем тестовых зависимостей потребителю.
+    add_library(qxs_server STATIC
+        src/server/error.cpp
+        src/server/validation.cpp
+        src/server/server.cpp
+        src/server/plain.cpp
+        src/server/tls.cpp
+        src/server/local.cpp
+    )
+    add_library(QXS::server ALIAS qxs_server)
+    target_link_libraries(qxs_server PUBLIC QXS::net)
+    qxs_library(qxs_server)
+
+    if(QXSLIB_BUILD_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        find_program(QXSLIB_OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
+        add_executable(qxslib_server_test tests/unit/server_test.cpp)
+        target_link_libraries(qxslib_server_test PRIVATE QXS::server)
+        set_target_properties(qxslib_server_test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+        qxs_warnings(qxslib_server_test)
+        # Реальный C++ listener, независимый клиент Python stdlib,
+        # временные CA/сертификаты, без внешнего Интернета.
+        foreach(mode IN ITEMS plain tls mtls unix pressure)
+            add_test(NAME qxslib.server_${mode}
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/server_fixture.py
+                    $<TARGET_FILE:qxslib_server_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
+            set_tests_properties(qxslib.server_${mode} PROPERTIES TIMEOUT 150)
         endforeach()
     endif()
 endif()
