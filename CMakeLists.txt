@@ -61,6 +61,23 @@ option(
 )
 
 # ============================================================
+# Сетевое ядро.
+#
+# При самостоятельной сборке QXSLib включается по умолчанию.
+#
+# При подключении библиотеки к приложению потребитель
+# самостоятельно выбирает необходимость QXS::net.
+#
+# Отключённый модуль не требует Boost.URL и OpenSSL.
+# ============================================================
+
+option(
+    QXSLIB_BUILD_NET
+    "Build QXSLib network foundation"
+    ${PROJECT_IS_TOP_LEVEL}
+)
+
+# ============================================================
 # Основное ядро библиотеки.
 # ============================================================
 
@@ -570,6 +587,226 @@ if(QXSLIB_BUILD_LOG)
         # в приложении.
         set_tests_properties(
             qxslib.log
+            PROPERTIES
+                TIMEOUT 60
+        )
+
+    endif()
+
+endif()
+
+# ============================================================
+# Net.
+# ============================================================
+
+if(QXSLIB_BUILD_NET)
+
+    # ========================================================
+    # Зависимости сетевого ядра.
+    #
+    # Используем существующую цель Boost::url,
+    # если её уже предоставил родительский проект.
+    #
+    # Boost.URL является отдельной компилируемой библиотекой.
+    #
+    # Boost.Asio предоставляет необходимые сетевые интерфейсы
+    # через заголовки Boost.
+    # ========================================================
+
+    if(NOT TARGET Boost::url)
+
+        find_package(
+            Boost
+            1.83
+            CONFIG
+            REQUIRED
+            COMPONENTS url
+        )
+
+    endif()
+
+    # ========================================================
+    # OpenSSL.
+    #
+    # Минимальное семейство версий — OpenSSL 3.
+    #
+    # На основной машине установлена версия 3.5.5.
+    # ========================================================
+
+    if(
+        NOT TARGET OpenSSL::SSL OR
+        NOT TARGET OpenSSL::Crypto
+    )
+
+        find_package(
+            OpenSSL
+            3.0
+            REQUIRED
+            COMPONENTS SSL Crypto
+        )
+
+    endif()
+
+    if(NOT TARGET Threads::Threads)
+
+        find_package(Threads REQUIRED)
+
+    endif()
+
+    # ========================================================
+    # Статическая библиотека сетевого ядра.
+    # ========================================================
+
+    add_library(
+        qxs_net
+        STATIC
+            src/net/error.cpp
+            src/net/url.cpp
+            src/net/endpoint.cpp
+            src/net/control.cpp
+            src/net/resolver.cpp
+            src/net/tls.cpp
+    )
+
+    add_library(
+        QXS::net
+        ALIAS
+        qxs_net
+    )
+
+    # ========================================================
+    # PUBLIC dependencies.
+    #
+    # Публичные заголовки используют:
+    #
+    # - qxs::Result;
+    # - Boost.Asio address;
+    # - Boost.Asio tcp::endpoint;
+    # - Boost.Asio any_io_executor;
+    # - Boost.Asio SSL context;
+    # - OpenSSL SSL.
+    #
+    # Поэтому потребителю необходимо автоматически передавать
+    # соответствующие заголовки и параметры линковки.
+    #
+    # Boost::url также предоставляет транзитивную зависимость
+    # от необходимых заголовков Boost.
+    #
+    # JSON, Config, Log, PostgreSQL, SQLite и libcurl
+    # сетевому ядру не требуются.
+    # ========================================================
+
+    target_link_libraries(
+        qxs_net
+        PUBLIC
+            QXS::core
+            Boost::url
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            Threads::Threads
+    )
+
+    target_compile_features(
+        qxs_net
+        PUBLIC
+            cxx_std_23
+    )
+
+    set_target_properties(
+        qxs_net
+        PROPERTIES
+            CXX_EXTENSIONS OFF
+            CXX_SCAN_FOR_MODULES OFF
+            POSITION_INDEPENDENT_CODE ON
+    )
+
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+        target_compile_options(
+            qxs_net
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wconversion
+                -Wshadow
+        )
+
+    endif()
+
+    # ========================================================
+    # Автоматическое тестирование сетевого ядра.
+    # ========================================================
+
+    if(QXSLIB_BUILD_TESTS)
+
+        add_executable(
+            qxslib_net_test
+            tests/unit/net_test.cpp
+        )
+
+        add_executable(
+            qxslib_net_tls_test
+            tests/unit/net_tls_test.cpp
+        )
+
+        # Одинаковые настройки обоих тестовых приложений.
+        #
+        # foreach позволяет не дублировать один и тот же
+        # набор target properties.
+        foreach(
+            target IN ITEMS
+                qxslib_net_test
+                qxslib_net_tls_test
+        )
+
+            target_link_libraries(
+                ${target}
+                PRIVATE
+                    QXS::net
+            )
+
+            set_target_properties(
+                ${target}
+                PROPERTIES
+                    CXX_EXTENSIONS OFF
+                    CXX_SCAN_FOR_MODULES OFF
+            )
+
+            if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+
+                target_compile_options(
+                    ${target}
+                    PRIVATE
+                        -Wall
+                        -Wextra
+                        -Wpedantic
+                        -Wconversion
+                        -Wshadow
+                )
+
+            endif()
+
+        endforeach()
+
+        add_test(
+            NAME qxslib.net
+            COMMAND qxslib_net_test
+        )
+
+        add_test(
+            NAME qxslib.net_tls
+            COMMAND qxslib_net_tls_test
+        )
+
+        # Ограничиваем время выполнения тестовых процессов.
+        #
+        # Это защита тестирования от регрессий,
+        # а не обещание аналогичного дедлайна
+        # для системного DNS resolver.
+        set_tests_properties(
+            qxslib.net
+            qxslib.net_tls
             PROPERTIES
                 TIMEOUT 60
         )
