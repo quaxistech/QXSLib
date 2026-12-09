@@ -64,7 +64,8 @@ cmake --preset debug \
     -DQXSLIB_BUILD_JSON=ON \
     -DQXSLIB_BUILD_LOG=ON \
     -DQXSLIB_BUILD_NET=ON \
-    -DQXSLIB_BUILD_HTTP=ON
+    -DQXSLIB_BUILD_HTTP=ON \
+    -DQXSLIB_BUILD_WEBSOCKET=ON
 
 cmake --build --preset debug
 
@@ -78,7 +79,8 @@ cmake --preset release \
     -DQXSLIB_BUILD_JSON=ON \
     -DQXSLIB_BUILD_LOG=ON \
     -DQXSLIB_BUILD_NET=ON \
-    -DQXSLIB_BUILD_HTTP=ON
+    -DQXSLIB_BUILD_HTTP=ON \
+    -DQXSLIB_BUILD_WEBSOCKET=ON
 
 cmake --build --preset release
 
@@ -95,7 +97,8 @@ cmake -S . -B build/core-only \
     -DQXSLIB_BUILD_JSON=OFF \
     -DQXSLIB_BUILD_LOG=OFF \
     -DQXSLIB_BUILD_NET=OFF \
-    -DQXSLIB_BUILD_HTTP=OFF
+    -DQXSLIB_BUILD_HTTP=OFF \
+    -DQXSLIB_BUILD_WEBSOCKET=OFF
 
 cmake --build build/core-only
 
@@ -112,11 +115,29 @@ cmake -S . -B build/http-only \
     -DQXSLIB_BUILD_JSON=OFF \
     -DQXSLIB_BUILD_LOG=OFF \
     -DQXSLIB_BUILD_NET=ON \
-    -DQXSLIB_BUILD_HTTP=ON
+    -DQXSLIB_BUILD_HTTP=ON \
+    -DQXSLIB_BUILD_WEBSOCKET=OFF
 
 cmake --build build/http-only
 
 ctest --test-dir build/http-only --output-on-failure
+```
+
+### Сборка только Core, Net и WebSocket
+
+```bash
+cmake -S . -B build/websocket-only \
+    -G Ninja \
+    -DCMAKE_BUILD_TYPE=Debug \
+    -DQXSLIB_BUILD_TESTS=ON \
+    -DQXSLIB_BUILD_JSON=OFF \
+    -DQXSLIB_BUILD_LOG=OFF \
+    -DQXSLIB_BUILD_NET=ON \
+    -DQXSLIB_BUILD_HTTP=OFF \
+    -DQXSLIB_BUILD_WEBSOCKET=ON
+
+cmake --build build/websocket-only
+ctest --test-dir build/websocket-only --output-on-failure
 ```
 
 ### Параметры CMake
@@ -128,6 +149,7 @@ ctest --test-dir build/http-only --output-on-failure
 | QXSLIB_BUILD_LOG | Сборка журналирования |
 | QXSLIB_BUILD_NET | Сборка сетевого ядра |
 | QXSLIB_BUILD_HTTP | Сборка асинхронного HTTP Client (требует Net) |
+| QXSLIB_BUILD_WEBSOCKET | Сборка асинхронного WebSocket Client (требует Net) |
 
 При самостоятельной сборке QXSLib эти параметры
 включены по умолчанию.
@@ -136,9 +158,11 @@ ctest --test-dir build/http-only --output-on-failure
 дополнительные компоненты и тесты по умолчанию отключены.
 
 Приложение самостоятельно выбирает необходимые компоненты.
-HTTP=ON и NET=OFF — ошибка конфигурации, а не неявное включение Net.
+HTTP=ON либо WEBSOCKET=ON при NET=OFF — ошибка конфигурации,
+а не неявное включение Net.
 При сборке HTTP tests нужны Python3 и openssl CLI; Python h2 нужен
-для теста HTTP/2. Эти тестовые зависимости не нужны потребителю библиотеки.
+для теста HTTP/2. WebSocket tests требуют только Python3 stdlib и openssl CLI.
+Эти тестовые зависимости не нужны потребителю библиотеки.
 
 ## Доступные компоненты
 
@@ -155,6 +179,7 @@ HTTP=ON и NET=OFF — ошибка конфигурации, а не неявн
 | Log | QXS::log | Синхронное и асинхронное структурированное журналирование |
 | Net | QXS::net | URL, IP policy, DNS, TLS, deadline, cancellation, backoff и rate limiting |
 | HTTP | QXS::http | Асинхронный libcurl Multi, HTTP/1.1, HTTP/2, TLS, bounded admission |
+| WebSocket | QXS::websocket | Beast/Asio, WS/WSS, bounded queue, heartbeat, reconnect |
 
 ## Зависимости компонентов
 
@@ -166,6 +191,7 @@ HTTP=ON и NET=OFF — ошибка конфигурации, а не неявн
 | QXS::log | QXS::core, spdlog, Threads |
 | QXS::net | QXS::core, Boost.URL, Boost.Asio, OpenSSL, Threads |
 | QXS::http | QXS::net, libcurl >= 8.10 (OpenSSL 3 backend), Threads |
+| QXS::websocket | QXS::net, Boost.Beast (header-only) |
 
 Дополнительные компоненты не должны создавать
 ненужные зависимости между собой.
@@ -177,7 +203,8 @@ HTTP=ON и NET=OFF — ошибка конфигурации, а не неявн
 - JSON и Config не зависят от Log или Net.
 - Core не зависит от дополнительных компонентов.
 - HTTP не зависит от JSON, Config или Log.
-- Net не зависит от HTTP и libcurl.
+- Net не зависит от HTTP, WebSocket и libcurl.
+- WebSocket не зависит от HTTP, libcurl, JSON, Config или Log.
 
 Компоненты собираются в отдельные статические библиотеки.
 
@@ -214,6 +241,8 @@ set(QXSLIB_BUILD_NET ON)
 
 set(QXSLIB_BUILD_HTTP ON)
 
+set(QXSLIB_BUILD_WEBSOCKET ON)
+
 add_subdirectory(path/to/QXSLib)
 
 target_link_libraries(
@@ -223,6 +252,7 @@ target_link_libraries(
         QXS::log
         QXS::net
         QXS::http
+        QXS::websocket
 )
 ```
 
@@ -864,6 +894,33 @@ policy предназначена для публичных HTTPS endpoints; tru
 Полные контракты, ограничения, пример C++23 и официальные источники:
 [документация HTTP](docs/http.md).
 
+## Асинхронный WebSocket Client
+
+QXS::websocket реализует RFC 6455 поверх TCP/TLS на Boost.Beast и Boost.Asio.
+Приложение предоставляет executor; один Client обслуживает несколько
+подключений через общий strand, DNS admission и TLS context.
+
+- WS/WSS, строгая URL/endpoint policy, проверенные IP, TLS >= 1.2 и SAN.
+- Владеющие текстовые и бинарные messages, строгий исходящий UTF-8.
+- Ограниченные очереди, deadline и индивидуальная/общая отмена.
+- Обработка fragmentation, protocol ping/pong, idle watchdog.
+- Graceful close handshake, abort, drain внешнего executor.
+- Reconnect с bounded Backoff/jitter, новое поколение на каждую попытку.
+- Запрет replay команд старого поколения; delivery uncertainty.
+- Потокобезопасный snapshot статистики и структурированные события.
+- Без HTTP/libcurl, JSON/Log, отдельного потока на socket или обязательной БД.
+
+```cmake
+set(QXSLIB_BUILD_NET ON)
+set(QXSLIB_BUILD_WEBSOCKET ON)
+add_subdirectory(path/to/QXSLib)
+target_link_libraries(application PRIVATE QXS::websocket)
+```
+
+Прикладная авторизация, подписки, подтверждения доставки и heartbeat бирж
+не подменяются универсальным транспортом. Не ожидать completion на strand.
+Полные контракты и ограничения: [docs/websocket.md](docs/websocket.md).
+
 ## Документация компонентов
 
 | Компонент | Документация |
@@ -871,6 +928,7 @@ policy предназначена для публичных HTTPS endpoints; tru
 | Log | [docs/log.md](docs/log.md) |
 | Net | [docs/net.md](docs/net.md) |
 | HTTP | [docs/http.md](docs/http.md) |
+| WebSocket | [docs/websocket.md](docs/websocket.md) |
 
 ## Автоматическое тестирование
 
@@ -903,6 +961,9 @@ policy предназначена для публичных HTTPS endpoints; tru
 | qxslib.http_tls | CA, SAN, SNI, policy, TLS reuse |
 | qxslib.http_h2 | Реальный TLS ALPN и два HTTP/2 streams одного TCP |
 | qxslib.http_dns | Управляемая смена DNS, смешанные ответы, политики, cancel/deadline |
+| qxslib.websocket_plain | RFC 6455, frames, heartbeat, queues, deadlines, reconnect, shutdown |
+| qxslib.websocket_tls | Реальные WSS, SAN, CA, SNI, Host, upgrade policy |
+| qxslib.websocket_dns | DNS смена адресов, mixed answer, cancel, timeout |
 
 HTTP tests используют исключительно локальные тестовые серверы.
 HTTP/2 test сообщает skipped, если h2 отсутствует у runtime curl или
@@ -957,6 +1018,18 @@ cmake --build build/external-http-consumer
 ctest --test-dir build/external-http-consumer --output-on-failure
 ```
 
+### Внешний потребитель WebSocket
+
+```bash
+cmake -S tests/integration/websocket_consumer \
+    -B build/external-websocket-consumer \
+    -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release
+
+cmake --build build/external-websocket-consumer
+ctest --test-dir build/external-websocket-consumer --output-on-failure
+```
+
 ## Статус разработки
 
 | Этап | Компонент | Статус |
@@ -966,8 +1039,8 @@ ctest --test-dir build/external-http-consumer --output-on-failure
 | 3 | JSON и конфигурации | Завершён |
 | 4 | Асинхронное журналирование | Завершён |
 | 5 | Сетевое ядро | Завершён |
-| 6 | HTTP Client на libcurl Multi | Интеграционная проверка |
-| 7 | WebSocket Client на Boost.Beast и Boost.Asio | Запланирован |
+| 6 | HTTP Client на libcurl Multi | Завершён |
+| 7 | WebSocket Client на Boost.Beast и Boost.Asio | Интеграционная проверка |
 | 8 | Серверные компоненты | Запланирован |
 | 9 | Хранение данных | Запланирован |
 | 10 | Математика и криптография | Запланирован |

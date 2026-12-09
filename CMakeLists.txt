@@ -8,9 +8,13 @@ option(QXSLIB_BUILD_JSON "Build QXSLib JSON and config components" ${PROJECT_IS_
 option(QXSLIB_BUILD_LOG "Build QXSLib logging component" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_NET "Build QXSLib network foundation" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_HTTP "Build QXSLib asynchronous HTTP client" ${PROJECT_IS_TOP_LEVEL})
+option(QXSLIB_BUILD_WEBSOCKET "Build QXSLib asynchronous WebSocket client" ${PROJECT_IS_TOP_LEVEL})
 
 if(QXSLIB_BUILD_HTTP AND NOT QXSLIB_BUILD_NET)
     message(FATAL_ERROR "QXSLIB_BUILD_HTTP requires QXSLIB_BUILD_NET")
+endif()
+if(QXSLIB_BUILD_WEBSOCKET AND NOT QXSLIB_BUILD_NET)
+    message(FATAL_ERROR "QXSLIB_BUILD_WEBSOCKET requires QXSLIB_BUILD_NET")
 endif()
 
 # Общие свойства сохраняют прежние настройки отдельных targets. PUBLIC
@@ -154,6 +158,42 @@ if(QXSLIB_BUILD_HTTP)
                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/http_fixture.py
                     $<TARGET_FILE:qxslib_http_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
             set_tests_properties(qxslib.http_${mode} PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
+        endforeach()
+    endif()
+endif()
+
+if(QXSLIB_BUILD_WEBSOCKET)
+    # Beast header-only: отдельный бинарный пакет не нужен. Boost.URL,
+    # Boost.Asio, OpenSSL и Threads получаем транзитивно через QXS::net.
+    # Не включаем HTTP/libcurl: WebSocket — независимый потребитель Net.
+    add_library(qxs_websocket STATIC
+        src/websocket/client.cpp
+        src/websocket/error.cpp
+        src/websocket/plain.cpp
+        src/websocket/tls.cpp
+    )
+    add_library(QXS::websocket ALIAS qxs_websocket)
+    target_link_libraries(qxs_websocket PUBLIC QXS::net)
+    qxs_library(qxs_websocket)
+
+    if(QXSLIB_BUILD_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        find_program(QXSLIB_OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
+        # Повторно используем существующий test-only getaddrinfo fixture.
+        # Он не добавляется в production library и не требует QXS::http.
+        add_executable(qxslib_websocket_test
+            tests/unit/websocket_test.cpp
+            tests/unit/http_dns_fixture.cpp
+        )
+        target_link_libraries(qxslib_websocket_test PRIVATE QXS::websocket ${CMAKE_DL_LIBS})
+        set_target_properties(qxslib_websocket_test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+        qxs_warnings(qxslib_websocket_test)
+        foreach(mode IN ITEMS plain tls dns)
+            add_test(NAME qxslib.websocket_${mode}
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/websocket_fixture.py
+                    $<TARGET_FILE:qxslib_websocket_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
+            set_tests_properties(qxslib.websocket_${mode} PROPERTIES TIMEOUT 100)
         endforeach()
     endif()
 endif()

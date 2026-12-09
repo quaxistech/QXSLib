@@ -9,6 +9,7 @@ set(QXSLIB_BUILD_JSON OFF)
 set(QXSLIB_BUILD_LOG ON)
 set(QXSLIB_BUILD_NET OFF)
 set(QXSLIB_BUILD_HTTP OFF)
+set(QXSLIB_BUILD_WEBSOCKET OFF)
 
 # Второй аргумент add_subdirectory задаёт отдельный build-каталог.
 add_subdirectory(
@@ -20,14 +21,14 @@ if(NOT TARGET QXS::core OR NOT TARGET QXS::log)
     message(FATAL_ERROR "Missing Core or Log")
 endif()
 
-if(TARGET QXS::json OR TARGET QXS::config OR TARGET QXS::net OR TARGET QXS::http)
+if(TARGET QXS::json OR TARGET QXS::config OR TARGET QXS::net OR TARGET QXS::http OR TARGET QXS::websocket)
     message(FATAL_ERROR "Unexpected optional components")
 endif()
 
 # Внешний потребитель не должен собирать ни один unit test QXSLib.
 if(TARGET qxs_core_test OR TARGET qxslib_foundation_test OR
    TARGET qxslib_json_config_test OR TARGET qxslib_log_test OR
-   TARGET qxslib_net_test OR TARGET qxslib_net_tls_test OR TARGET qxslib_http_test)
+   TARGET qxslib_net_test OR TARGET qxslib_net_tls_test OR TARGET qxslib_http_test OR TARGET qxslib_websocket_test)
     message(FATAL_ERROR "Unexpected QXSLib tests")
 endif()
 
