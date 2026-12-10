@@ -18,6 +18,12 @@ set(QXSLIB_BUILD_MONEY OFF)
 set(QXSLIB_BUILD_MATH ON)
 set(QXSLIB_BUILD_CRYPTO OFF)
 set(QXSLIB_BUILD_ENCODING OFF)
+set(QXSLIB_BUILD_CONCURRENCY OFF)
+set(QXSLIB_BUILD_PROCESS OFF)
+set(QXSLIB_BUILD_METRICS OFF)
+set(QXSLIB_BUILD_HEALTH OFF)
+set(QXSLIB_BUILD_CLI OFF)
+set(QXSLIB_BUILD_RUNTIME OFF)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../.." "${CMAKE_CURRENT_BINARY_DIR}/qxslib")
 
 if(NOT TARGET QXS::core OR NOT TARGET QXS::math)
@@ -26,14 +32,16 @@ endif()
 if(TARGET QXS::json OR TARGET QXS::config OR TARGET QXS::log OR TARGET QXS::net OR
    TARGET QXS::http OR TARGET QXS::websocket OR TARGET QXS::server OR TARGET QXS::db OR
    TARGET QXS::postgres OR TARGET QXS::sqlite OR TARGET QXS::journal OR TARGET QXS::decimal OR
-   TARGET QXS::money OR TARGET QXS::crypto OR TARGET QXS::encoding)
+   TARGET QXS::money OR TARGET QXS::crypto OR TARGET QXS::encoding OR
+   TARGET QXS::concurrency OR TARGET QXS::process OR TARGET QXS::metrics OR TARGET QXS::health OR TARGET QXS::cli OR TARGET QXS::runtime)
     message(FATAL_ERROR "Unexpected optional components")
 endif()
 if(TARGET qxs_core_test OR TARGET qxslib_foundation_test OR TARGET qxslib_json_config_test OR TARGET qxslib_log_test OR
    TARGET qxslib_net_test OR TARGET qxslib_net_tls_test OR TARGET qxslib_http_test OR TARGET qxslib_websocket_test OR
    TARGET qxslib_server_test OR TARGET qxslib_postgres_test OR TARGET qxslib_sqlite_test OR TARGET qxslib_journal_test OR
    TARGET qxslib_decimal_test OR TARGET qxslib_money_test OR TARGET qxslib_math_test OR TARGET qxslib_crypto_test OR
-   TARGET qxslib_encoding_test)
+   TARGET qxslib_encoding_test OR
+   TARGET qxslib_concurrency_test OR TARGET qxslib_process_test OR TARGET qxslib_metrics_test OR TARGET qxslib_health_test OR TARGET qxslib_cli_test OR TARGET qxslib_runtime_test)
     message(FATAL_ERROR "Unexpected QXSLib tests")
 endif()
 add_executable(qxslib_math_consumer_test main.cpp)

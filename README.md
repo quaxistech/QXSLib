@@ -74,7 +74,13 @@ cmake --preset debug \
     -DQXSLIB_BUILD_MONEY=ON \
     -DQXSLIB_BUILD_MATH=ON \
     -DQXSLIB_BUILD_CRYPTO=ON \
-    -DQXSLIB_BUILD_ENCODING=ON
+    -DQXSLIB_BUILD_ENCODING=ON \
+    -DQXSLIB_BUILD_CONCURRENCY=ON \
+    -DQXSLIB_BUILD_PROCESS=ON \
+    -DQXSLIB_BUILD_METRICS=ON \
+    -DQXSLIB_BUILD_HEALTH=ON \
+    -DQXSLIB_BUILD_CLI=ON \
+    -DQXSLIB_BUILD_RUNTIME=ON
 
 cmake --build --preset debug
 
@@ -98,7 +104,13 @@ cmake --preset release \
     -DQXSLIB_BUILD_MONEY=ON \
     -DQXSLIB_BUILD_MATH=ON \
     -DQXSLIB_BUILD_CRYPTO=ON \
-    -DQXSLIB_BUILD_ENCODING=ON
+    -DQXSLIB_BUILD_ENCODING=ON \
+    -DQXSLIB_BUILD_CONCURRENCY=ON \
+    -DQXSLIB_BUILD_PROCESS=ON \
+    -DQXSLIB_BUILD_METRICS=ON \
+    -DQXSLIB_BUILD_HEALTH=ON \
+    -DQXSLIB_BUILD_CLI=ON \
+    -DQXSLIB_BUILD_RUNTIME=ON
 
 cmake --build --preset release
 
@@ -125,7 +137,13 @@ cmake -S . -B build/core-only \
     -DQXSLIB_BUILD_MONEY=OFF \
     -DQXSLIB_BUILD_MATH=OFF \
     -DQXSLIB_BUILD_CRYPTO=OFF \
-    -DQXSLIB_BUILD_ENCODING=OFF
+    -DQXSLIB_BUILD_ENCODING=OFF \
+    -DQXSLIB_BUILD_CONCURRENCY=OFF \
+    -DQXSLIB_BUILD_PROCESS=OFF \
+    -DQXSLIB_BUILD_METRICS=OFF \
+    -DQXSLIB_BUILD_HEALTH=OFF \
+    -DQXSLIB_BUILD_CLI=OFF \
+    -DQXSLIB_BUILD_RUNTIME=OFF
 
 cmake --build build/core-only
 
@@ -152,7 +170,13 @@ cmake -S . -B build/http-only \
     -DQXSLIB_BUILD_MONEY=OFF \
     -DQXSLIB_BUILD_MATH=OFF \
     -DQXSLIB_BUILD_CRYPTO=OFF \
-    -DQXSLIB_BUILD_ENCODING=OFF
+    -DQXSLIB_BUILD_ENCODING=OFF \
+    -DQXSLIB_BUILD_CONCURRENCY=OFF \
+    -DQXSLIB_BUILD_PROCESS=OFF \
+    -DQXSLIB_BUILD_METRICS=OFF \
+    -DQXSLIB_BUILD_HEALTH=OFF \
+    -DQXSLIB_BUILD_CLI=OFF \
+    -DQXSLIB_BUILD_RUNTIME=OFF
 
 cmake --build build/http-only
 
@@ -179,7 +203,13 @@ cmake -S . -B build/websocket-only \
     -DQXSLIB_BUILD_MONEY=OFF \
     -DQXSLIB_BUILD_MATH=OFF \
     -DQXSLIB_BUILD_CRYPTO=OFF \
-    -DQXSLIB_BUILD_ENCODING=OFF
+    -DQXSLIB_BUILD_ENCODING=OFF \
+    -DQXSLIB_BUILD_CONCURRENCY=OFF \
+    -DQXSLIB_BUILD_PROCESS=OFF \
+    -DQXSLIB_BUILD_METRICS=OFF \
+    -DQXSLIB_BUILD_HEALTH=OFF \
+    -DQXSLIB_BUILD_CLI=OFF \
+    -DQXSLIB_BUILD_RUNTIME=OFF
 
 cmake --build build/websocket-only
 ctest --test-dir build/websocket-only --output-on-failure
@@ -205,7 +235,13 @@ cmake -S . -B build/server-only \
     -DQXSLIB_BUILD_MONEY=OFF \
     -DQXSLIB_BUILD_MATH=OFF \
     -DQXSLIB_BUILD_CRYPTO=OFF \
-    -DQXSLIB_BUILD_ENCODING=OFF
+    -DQXSLIB_BUILD_ENCODING=OFF \
+    -DQXSLIB_BUILD_CONCURRENCY=OFF \
+    -DQXSLIB_BUILD_PROCESS=OFF \
+    -DQXSLIB_BUILD_METRICS=OFF \
+    -DQXSLIB_BUILD_HEALTH=OFF \
+    -DQXSLIB_BUILD_CLI=OFF \
+    -DQXSLIB_BUILD_RUNTIME=OFF
 cmake --build build/server-only --parallel 1
 ctest --test-dir build/server-only --output-on-failure
 ```
@@ -229,6 +265,12 @@ ctest --test-dir build/server-only --output-on-failure
 | QXSLIB_BUILD_MATH | Checked arithmetic и статистика |
 | QXSLIB_BUILD_CRYPTO | OpenSSL EVP криптография |
 | QXSLIB_BUILD_ENCODING | HEX, Base64, Base64URL, percent-encoding |
+| QXSLIB_BUILD_CONCURRENCY | Bounded Pool, Scheduler, Control |
+| QXSLIB_BUILD_PROCESS | Linux child process, signals |
+| QXSLIB_BUILD_METRICS | Counter/Gauge/Histogram, Prometheus |
+| QXSLIB_BUILD_HEALTH | Liveness, Readiness, TTL |
+| QXSLIB_BUILD_CLI | CLI11 service options and parse |
+| QXSLIB_BUILD_RUNTIME | Lifecycle, shutdown and rollback |
 
 При самостоятельной сборке QXSLib эти параметры
 включены по умолчанию.
@@ -239,6 +281,8 @@ ctest --test-dir build/server-only --output-on-failure
 Приложение самостоятельно выбирает необходимые компоненты.
 HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка конфигурации,
 а не неявное включение Net. JOURNAL=ON при SQLITE=OFF и MONEY=ON при DECIMAL=OFF также ошибки.
+RUNTIME=ON требует CONCURRENCY=ON, METRICS=ON, HEALTH=ON.
+CLI требует CLI11 >= 2.4, Process — Linux/glibc >= 2.34.
 При сборке HTTP tests нужны Python3 и openssl CLI; Python h2 нужен
 для теста HTTP/2. WebSocket и Server tests требуют только Python3 stdlib и openssl CLI.
 PostgreSQL tests требуют Python3/openssl CLI; postgres_real дополнительно требует
@@ -272,6 +316,12 @@ Decimal oracle использует Python3 stdlib, Crypto RSA fixture — Pytho
 | Math | QXS::math | Checked integers, Welford/Chan, covariance, EMA, rolling moments |
 | Crypto | QXS::crypto | SHA-2/SHA-3, HMAC, RSA, Ed25519, CSPRNG, AES-256-GCM |
 | Encoding | QXS::encoding | Строгие HEX/Base64/Base64URL и percent codecs |
+| Concurrency | QXS::concurrency | Bounded Pool, Scheduler, Control |
+| Process | QXS::process | Linux child process, signals |
+| Metrics | QXS::metrics | Counter/Gauge/Histogram, Prometheus |
+| Health | QXS::health | Liveness, Readiness, TTL |
+| CLI | QXS::cli | CLI11 service options and parse |
+| Runtime | QXS::runtime | Lifecycle, shutdown and rollback |
 
 ## Зависимости компонентов
 
@@ -294,6 +344,12 @@ Decimal oracle использует Python3 stdlib, Crypto RSA fixture — Pytho
 | QXS::math | QXS::core |
 | QXS::crypto | QXS::core, OpenSSL Crypto >= 3.0 |
 | QXS::encoding | QXS::core |
+| QXS::concurrency | QXS::core, Threads |
+| QXS::process | QXS::core, Threads, Linux/glibc >= 2.34 |
+| QXS::metrics | QXS::core, Threads |
+| QXS::health | QXS::core, Threads |
+| QXS::cli | QXS::core, CLI11 >= 2.4 |
+| QXS::runtime | QXS::concurrency, QXS::metrics, QXS::health |
 
 Дополнительные компоненты не должны создавать
 ненужные зависимости между собой.
@@ -313,6 +369,9 @@ Decimal oracle использует Python3 stdlib, Crypto RSA fixture — Pytho
 - Decimal не зависит от compiled Boost libraries, Money зависит только от Decimal.
 - Math и Encoding не требуют Boost, OpenSSL или DB.
 - Crypto не требует Net/TLS, Encoding, JSON, DB или других дополнительных модулей.
+
+- Concurrency, Process, Metrics и Health не зависят от Net, DB, Boost, JSON или Log.
+- Runtime координирует Concurrency, Metrics, Health; CLI и Process необязательны.
 
 Компоненты собираются в отдельные статические библиотеки.
 
@@ -361,6 +420,12 @@ set(QXSLIB_BUILD_MONEY ON)
 set(QXSLIB_BUILD_MATH ON)
 set(QXSLIB_BUILD_CRYPTO ON)
 set(QXSLIB_BUILD_ENCODING ON)
+set(QXSLIB_BUILD_CONCURRENCY ON)
+set(QXSLIB_BUILD_PROCESS ON)
+set(QXSLIB_BUILD_METRICS ON)
+set(QXSLIB_BUILD_HEALTH ON)
+set(QXSLIB_BUILD_CLI ON)
+set(QXSLIB_BUILD_RUNTIME ON)
 
 add_subdirectory(path/to/QXSLib)
 
@@ -380,6 +445,9 @@ target_link_libraries(
         QXS::math
         QXS::crypto
         QXS::encoding
+        QXS::process
+        QXS::cli
+        QXS::runtime
 )
 ```
 
@@ -1130,6 +1198,26 @@ Encoding — строгие HEX, Base64, Base64URL и percent-encoding.
 
 Полный контракт и примеры: [docs/math_crypto.md](docs/math_crypto.md).
 
+## Эксплуатационная инфраструктура
+
+Concurrency: bounded FIFO Pool (move-only tasks, shared futures, stop tokens,
+absolute deadlines), Scheduler (one-shot, fixed delay, fixed rate skip,
+no overlap). Задачи выполняются на workers, не на timer thread. Отмена
+кооперативная; join не обещает hard timeout.
+
+Process: Linux posix_spawn с явными argv/env, /dev/null stdin, bounded
+stdout/stderr, закрытием fd, process group, TERM/KILL и reap. Signals:
+signalfd с маской, установленной до worker threads. CLI: CLI11 >=2.4,
+общие сервисные options, безопасная диагностика parse errors.
+
+Metrics: bounded integer counter/gauge/histogram, согласованный snapshot,
+Prometheus text 0.0.4. Health: liveness/readiness, scopes, TTL, status.
+Runtime координирует startup/rollback, readiness off, scheduler stop,
+reverse quiesce, pool drain/cancel/join, reverse cleanup. Не владеет чужим
+Asio executor, не добавляет HTTP endpoints и не меняет global settings.
+
+Полный контракт: [docs/operations.md](docs/operations.md).
+
 ## Документация компонентов
 
 | Компонент | Документация |
@@ -1141,6 +1229,7 @@ Encoding — строгие HEX, Base64, Base64URL и percent-encoding.
 | Server | [docs/server.md](docs/server.md) |
 | DB/PostgreSQL/SQLite/Journal | [docs/database.md](docs/database.md) |
 | Decimal/Money/Math/Crypto/Encoding | [docs/math_crypto.md](docs/math_crypto.md) |
+| Concurrency/Process/Metrics/Health/CLI/Runtime | [docs/operations.md](docs/operations.md) |
 
 ## Автоматическое тестирование
 
@@ -1192,6 +1281,12 @@ Encoding — строгие HEX, Base64, Base64URL и percent-encoding.
 | qxslib.crypto | SHA/HMAC/Ed25519/GCM known-answer и negative tests |
 | qxslib.crypto_rsa | Двусторонняя RSA CLI interoperability, encrypted PKCS8 |
 | qxslib.encoding | RFC 4648, canonical pad bits, byte roundtrip |
+| qxslib.concurrency | Bounded Pool, Scheduler, Control, unit и negative tests |
+| qxslib.process | Linux child process, signals, unit и negative tests |
+| qxslib.metrics | Counter/Gauge/Histogram, Prometheus, unit и negative tests |
+| qxslib.health | Liveness, Readiness, TTL, unit и negative tests |
+| qxslib.cli | CLI11 service options and parse, unit и negative tests |
+| qxslib.runtime | Lifecycle, shutdown and rollback, unit и negative tests |
 
 HTTP tests используют исключительно локальные тестовые серверы.
 HTTP/2 test сообщает skipped, если h2 отсутствует у runtime curl или
@@ -1295,6 +1390,41 @@ for consumer in decimal_consumer money_consumer math_consumer crypto_consumer en
 done
 ```
 
+### Внешние потребители эксплуатационных компонентов
+
+```bash
+for consumer in concurrency_consumer process_consumer metrics_consumer health_consumer cli_consumer runtime_consumer; do
+    cmake -S "tests/integration/$consumer" \
+        -B "build/external-$consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build "build/external-$consumer" && \
+    ctest --test-dir "build/external-$consumer" --output-on-failure || break
+done
+```
+
+## Этап 12: сквозная интеграция и единая приёмка
+
+Подробное описание: [docs/integration.md](docs/integration.md).
+Полная standalone test configuration включает ещё три end-to-end теста
+(38 CTest всего); TSan без JSON сохраняет два основных E2E сценария (36).
+Пример `qxslib_example_service` использует CLI/config/secrets/log/runtime,
+HTTP/WS Server, Worker Pool, SQLite/PostgreSQL ledger, Journal и Money.
+Это локальное синтетическое приложение, не реальная торговая система.
+
+Для внешнего приложения доступна opt-in опция `QXSLIB_BUILD_EXAMPLES`.
+Все 23 публичные статические библиотеки остаются независимыми по своим
+задокументированным зависимостям.
+
+Общая приёмка после коммита всех исходников:
+
+```bash
+python3 scripts/acceptance.py --phase all --jobs 1
+```
+
+Логи и JUnit XML сохраняются в `build/acceptance/logs/`. Никаких skipped
+тестов в принимаемой конфигурации. Не создавать release tag до успешной
+приёмки и проверки неизменного commit. Для восстановления после ошибки
+можно запустить одну фазу (`--phase debug`, `--phase asan` и т. п.).
+
 ## Статус разработки
 
 | Этап | Компонент | Статус |
@@ -1308,9 +1438,9 @@ done
 | 7 | WebSocket Client на Boost.Beast и Boost.Asio | Завершён |
 | 8 | Серверные компоненты HTTP/WS через TCP/TLS/Unix | Завершён |
 | 9 | PostgreSQL, SQLite, транзакции, миграции и технические журналы | Код опубликован, приёмка отложена |
-| 10 | Decimal, Money, Checked arithmetic, Statistics, Crypto, Encoding | Реализован, приёмка отложена |
-| 11 | Эксплуатационные компоненты | Запланирован |
-| 12 | Интеграция с приложениями | Запланирован |
+| 10 | Decimal, Money, Checked arithmetic, Statistics, Crypto, Encoding | Код опубликован, приёмка отложена |
+| 11 | Concurrency, Scheduler, Process, Signals, Metrics, Health, CLI, Runtime | Реализован, приёмка отложена |
+| 12 | Интеграция с приложениями и комплексная приёмка | Реализация подготовлена; общая приёмка не завершена |
 
 По решению владельца этапы 9–12 вносятся до общей интеграционной
 сборки и приёмочных тестов на целевой Ubuntu. Наличие кода в main
