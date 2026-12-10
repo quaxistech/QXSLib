@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.28)
+project(QXSLibSqliteConsumerTest LANGUAGES CXX)
+
+# Проверяем независимость backend и transitive link interface. Не ищем
+# Python, postgres server binaries и другие test-only dependencies.
+set(QXSLIB_BUILD_TESTS OFF)
+set(QXSLIB_BUILD_JSON OFF)
+set(QXSLIB_BUILD_LOG OFF)
+set(QXSLIB_BUILD_NET OFF)
+set(QXSLIB_BUILD_HTTP OFF)
+set(QXSLIB_BUILD_WEBSOCKET OFF)
+set(QXSLIB_BUILD_SERVER OFF)
+set(QXSLIB_BUILD_POSTGRES OFF)
+set(QXSLIB_BUILD_SQLITE ON)
+set(QXSLIB_BUILD_JOURNAL OFF)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../.." "${CMAKE_CURRENT_BINARY_DIR}/qxslib")
+
+if(NOT TARGET QXS::core OR NOT TARGET QXS::db OR NOT TARGET QXS::sqlite)
+    message(FATAL_ERROR "Missing storage dependencies")
+endif()
+if(TARGET QXS::json OR TARGET QXS::config OR TARGET QXS::log OR
+   TARGET QXS::net OR TARGET QXS::http OR TARGET QXS::websocket OR
+   TARGET QXS::server OR TARGET QXS::postgres OR TARGET QXS::journal)
+    message(FATAL_ERROR "Unexpected optional components")
+endif()
+if(TARGET qxs_core_test OR TARGET qxslib_foundation_test OR
+   TARGET qxslib_json_config_test OR TARGET qxslib_log_test OR
+   TARGET qxslib_net_test OR TARGET qxslib_net_tls_test OR
+   TARGET qxslib_http_test OR TARGET qxslib_websocket_test OR TARGET qxslib_server_test OR
+   TARGET qxslib_postgres_test OR TARGET qxslib_sqlite_test OR TARGET qxslib_journal_test)
+    message(FATAL_ERROR "Unexpected QXSLib tests")
+endif()
+add_executable(qxslib_sqlite_consumer_test main.cpp)
+target_link_libraries(qxslib_sqlite_consumer_test PRIVATE QXS::sqlite)
+set_target_properties(qxslib_sqlite_consumer_test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+enable_testing()
+add_test(NAME qxslib.external_sqlite_consumer COMMAND qxslib_sqlite_consumer_test)
+set_tests_properties(qxslib.external_sqlite_consumer PROPERTIES TIMEOUT 20)

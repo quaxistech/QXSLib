@@ -51,3 +51,7 @@ CMakeUserPresets.json
 *.swp
 *.swo
 *~
+
+# Python fixtures: производные байткод-файлы не являются исходниками.
+__pycache__/
+*.py[cod]

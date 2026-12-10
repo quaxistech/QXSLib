@@ -66,7 +66,10 @@ cmake --preset debug \
     -DQXSLIB_BUILD_NET=ON \
     -DQXSLIB_BUILD_HTTP=ON \
     -DQXSLIB_BUILD_WEBSOCKET=ON \
-    -DQXSLIB_BUILD_SERVER=ON
+    -DQXSLIB_BUILD_SERVER=ON \
+    -DQXSLIB_BUILD_POSTGRES=ON \
+    -DQXSLIB_BUILD_SQLITE=ON \
+    -DQXSLIB_BUILD_JOURNAL=ON
 
 cmake --build --preset debug
 
@@ -82,7 +85,10 @@ cmake --preset release \
     -DQXSLIB_BUILD_NET=ON \
     -DQXSLIB_BUILD_HTTP=ON \
     -DQXSLIB_BUILD_WEBSOCKET=ON \
-    -DQXSLIB_BUILD_SERVER=ON
+    -DQXSLIB_BUILD_SERVER=ON \
+    -DQXSLIB_BUILD_POSTGRES=ON \
+    -DQXSLIB_BUILD_SQLITE=ON \
+    -DQXSLIB_BUILD_JOURNAL=ON
 
 cmake --build --preset release
 
@@ -101,7 +107,10 @@ cmake -S . -B build/core-only \
     -DQXSLIB_BUILD_NET=OFF \
     -DQXSLIB_BUILD_HTTP=OFF \
     -DQXSLIB_BUILD_WEBSOCKET=OFF \
-    -DQXSLIB_BUILD_SERVER=OFF
+    -DQXSLIB_BUILD_SERVER=OFF \
+    -DQXSLIB_BUILD_POSTGRES=OFF \
+    -DQXSLIB_BUILD_SQLITE=OFF \
+    -DQXSLIB_BUILD_JOURNAL=OFF
 
 cmake --build build/core-only
 
@@ -120,7 +129,10 @@ cmake -S . -B build/http-only \
     -DQXSLIB_BUILD_NET=ON \
     -DQXSLIB_BUILD_HTTP=ON \
     -DQXSLIB_BUILD_WEBSOCKET=OFF \
-    -DQXSLIB_BUILD_SERVER=OFF
+    -DQXSLIB_BUILD_SERVER=OFF \
+    -DQXSLIB_BUILD_POSTGRES=OFF \
+    -DQXSLIB_BUILD_SQLITE=OFF \
+    -DQXSLIB_BUILD_JOURNAL=OFF
 
 cmake --build build/http-only
 
@@ -139,7 +151,10 @@ cmake -S . -B build/websocket-only \
     -DQXSLIB_BUILD_NET=ON \
     -DQXSLIB_BUILD_HTTP=OFF \
     -DQXSLIB_BUILD_WEBSOCKET=ON \
-    -DQXSLIB_BUILD_SERVER=OFF
+    -DQXSLIB_BUILD_SERVER=OFF \
+    -DQXSLIB_BUILD_POSTGRES=OFF \
+    -DQXSLIB_BUILD_SQLITE=OFF \
+    -DQXSLIB_BUILD_JOURNAL=OFF
 
 cmake --build build/websocket-only
 ctest --test-dir build/websocket-only --output-on-failure
@@ -157,7 +172,10 @@ cmake -S . -B build/server-only \
     -DQXSLIB_BUILD_NET=ON \
     -DQXSLIB_BUILD_HTTP=OFF \
     -DQXSLIB_BUILD_WEBSOCKET=OFF \
-    -DQXSLIB_BUILD_SERVER=ON
+    -DQXSLIB_BUILD_SERVER=ON \
+    -DQXSLIB_BUILD_POSTGRES=OFF \
+    -DQXSLIB_BUILD_SQLITE=OFF \
+    -DQXSLIB_BUILD_JOURNAL=OFF
 cmake --build build/server-only --parallel 1
 ctest --test-dir build/server-only --output-on-failure
 ```
@@ -173,6 +191,9 @@ ctest --test-dir build/server-only --output-on-failure
 | QXSLIB_BUILD_HTTP | Сборка асинхронного HTTP Client (требует Net) |
 | QXSLIB_BUILD_WEBSOCKET | Сборка асинхронного WebSocket Client (требует Net) |
 | QXSLIB_BUILD_SERVER | HTTP/WS Server через TCP/TLS/Unix (требует Net) |
+| QXSLIB_BUILD_POSTGRES | PostgreSQL и общий DB слой |
+| QXSLIB_BUILD_SQLITE | SQLite и общий DB слой |
+| QXSLIB_BUILD_JOURNAL | Устойчивый журнал (требует SQLite) |
 
 При самостоятельной сборке QXSLib эти параметры
 включены по умолчанию.
@@ -182,9 +203,11 @@ ctest --test-dir build/server-only --output-on-failure
 
 Приложение самостоятельно выбирает необходимые компоненты.
 HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка конфигурации,
-а не неявное включение Net.
+а не неявное включение Net. JOURNAL=ON при SQLITE=OFF также ошибка.
 При сборке HTTP tests нужны Python3 и openssl CLI; Python h2 нужен
 для теста HTTP/2. WebSocket и Server tests требуют только Python3 stdlib и openssl CLI.
+PostgreSQL tests требуют Python3/openssl CLI; postgres_real дополнительно требует
+initdb/pg_ctl/postgres и непривилегированного пользователя.
 Эти тестовые зависимости не нужны потребителю библиотеки.
 
 ## Доступные компоненты
@@ -204,6 +227,10 @@ HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка кон�
 | HTTP | QXS::http | Асинхронный libcurl Multi, HTTP/1.1, HTTP/2, TLS, bounded admission |
 | WebSocket | QXS::websocket | Beast/Asio, WS/WSS, bounded queue, heartbeat, reconnect |
 | Server | QXS::server | HTTP/1.1 и WebSocket поверх TCP, TLS/mTLS, Unix socket, bounded I/O |
+| DB | QXS::db | Ошибки, параметры, RAII-транзакции, bounded pool и миграции |
+| PostgreSQL | QXS::postgres | libpq, Unix/TLS, parameterized SQL |
+| SQLite | QXS::sqlite | SQLite C API, WAL/FULL, parameters и cancellation |
+| Journal | QXS::journal | Устойчивый opt-in журнал неоднозначных операций |
 
 ## Зависимости компонентов
 
@@ -217,6 +244,10 @@ HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка кон�
 | QXS::http | QXS::net, libcurl >= 8.10 (OpenSSL 3 backend), Threads |
 | QXS::websocket | QXS::net, Boost.Beast (header-only) |
 | QXS::server | QXS::net, Boost.Beast (header-only), Linux Unix sockets |
+| QXS::db | QXS::core, Threads, OpenSSL Crypto >= 3.0 |
+| QXS::postgres | QXS::db, libpq >= 14 |
+| QXS::sqlite | QXS::db, SQLite >= 3.37 |
+| QXS::journal | QXS::sqlite |
 
 Дополнительные компоненты не должны создавать
 ненужные зависимости между собой.
@@ -231,6 +262,8 @@ HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка кон�
 - Net не зависит от HTTP, WebSocket, Server и libcurl.
 - WebSocket не зависит от HTTP, libcurl, JSON, Config или Log.
 - Server не зависит от клиентских HTTP/WS, libcurl, JSON, Config или Log.
+- PostgreSQL и SQLite независимы, DB не требует сетевых компонентов или Boost.
+- Journal требует только SQLite и его транзитивные зависимости.
 
 Компоненты собираются в отдельные статические библиотеки.
 
@@ -271,6 +304,10 @@ set(QXSLIB_BUILD_WEBSOCKET ON)
 
 set(QXSLIB_BUILD_SERVER ON)
 
+set(QXSLIB_BUILD_POSTGRES ON)
+set(QXSLIB_BUILD_SQLITE ON)
+set(QXSLIB_BUILD_JOURNAL ON)
+
 add_subdirectory(path/to/QXSLib)
 
 target_link_libraries(
@@ -282,6 +319,9 @@ target_link_libraries(
         QXS::http
         QXS::websocket
         QXS::server
+        QXS::postgres
+        QXS::sqlite
+        QXS::journal
 )
 ```
 
@@ -980,6 +1020,35 @@ Unix и TCP/TLS являются транспортами HTTP/WS, а не от�
 обработку бизнес-данных и ограничение собственных worker queues.
 Полные контракты: [docs/server.md](docs/server.md).
 
+## Хранение данных
+
+QXS::db автоматически подключается при выборе PostgreSQL или SQLite.
+Session и Transaction move-only, эксклюзивные; Pool потокобезопасен,
+ограничивает connections/waiters, поддерживает deadline/stop и drain.
+DB-операции выполняются на отдельных workers приложения, не на Asio strand.
+Необходимы доверенный SQL и отдельные bind parameters. Один вызов = один
+statement; persistent prepared cache/ORM не вводятся. NUMERIC PostgreSQL
+возвращается точным текстом. Ошибка после dispatch может быть неопределённой.
+
+- PostgreSQL: libpq nonblocking exchange, numeric hostaddr + TLS verify-full
+  для TCP, Unix socket, single-row results, DISCARD ALL при checkout.
+- SQLite: приватный каталог 0700, WAL, FULL, FK, defensive, authorizer,
+  progress/busy handler, лимиты результатов.
+- Opt-in миграции: непрерывные versions, SHA-256, DB lock, атомарный commit.
+- Journal: отдельная файловая SQLite, reserve, durable CAS uncertain,
+  terminal reconciliation, никаких blind retries и секретных payloads.
+
+```cmake
+# Для локального журнала без Net/HTTP/Boost/libpq:
+set(QXSLIB_BUILD_SQLITE ON)
+set(QXSLIB_BUILD_JOURNAL ON)
+add_subdirectory(path/to/QXSLib)
+target_link_libraries(application PRIVATE QXS::journal)
+```
+
+Полный публичный контракт, примеры, ограничения и выбор API:
+[docs/database.md](docs/database.md).
+
 ## Документация компонентов
 
 | Компонент | Документация |
@@ -989,6 +1058,7 @@ Unix и TCP/TLS являются транспортами HTTP/WS, а не от�
 | HTTP | [docs/http.md](docs/http.md) |
 | WebSocket | [docs/websocket.md](docs/websocket.md) |
 | Server | [docs/server.md](docs/server.md) |
+| DB/PostgreSQL/SQLite/Journal | [docs/database.md](docs/database.md) |
 
 ## Автоматическое тестирование
 
@@ -1029,11 +1099,19 @@ Unix и TCP/TLS являются транспортами HTTP/WS, а не от�
 | qxslib.server_mtls | Обязательный client cert, проверенная identity |
 | qxslib.server_unix | Unix credentials, permissions, HTTP/WS и cleanup |
 | qxslib.server_pressure | Активная запись под backpressure, timeout, abort |
+| qxslib.postgres_wire | libpq protocol fixture, startup timeout, SQLSTATE, lost COMMIT |
+| qxslib.postgres_real | Настоящий временный PG cluster, Unix/TLS, SQL, locks, pool, migrations |
+| qxslib.sqlite | Реальная SQLite, transactions, busy, cancellation, pool, migrations |
+| qxslib.journal | CAS, persistence, crash/reopen и reconciliation |
 
 HTTP tests используют исключительно локальные тестовые серверы.
 HTTP/2 test сообщает skipped, если h2 отсутствует у runtime curl или
 не установлен Python h2. Для полного прогона на целевой Ubuntu нужен
 `python3-h2`, а не внешний сервис.
+
+postgres_real skipped при отсутствии server binaries или root. Для полного
+приёмочного теста требуется successful postgres_real, не skipped. Fixture
+создаёт и уничтожает свой отдельный временный cluster.
 
 Дополнительно используются:
 
@@ -1106,6 +1184,17 @@ cmake --build build/external-server-consumer --parallel 1
 ctest --test-dir build/external-server-consumer --output-on-failure
 ```
 
+### Внешние потребители PostgreSQL, SQLite и Journal
+
+```bash
+for consumer in postgres_consumer sqlite_consumer journal_consumer; do
+    cmake -S "tests/integration/$consumer" \
+        -B "build/external-$consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build "build/external-$consumer" && \
+    ctest --test-dir "build/external-$consumer" --output-on-failure || break
+done
+```
+
 ## Статус разработки
 
 | Этап | Компонент | Статус |
@@ -1117,8 +1206,8 @@ ctest --test-dir build/external-server-consumer --output-on-failure
 | 5 | Сетевое ядро | Завершён |
 | 6 | HTTP Client на libcurl Multi | Завершён |
 | 7 | WebSocket Client на Boost.Beast и Boost.Asio | Завершён |
-| 8 | Серверные компоненты HTTP/WS через TCP/TLS/Unix | Интеграционная проверка |
-| 9 | Хранение данных | Запланирован |
+| 8 | Серверные компоненты HTTP/WS через TCP/TLS/Unix | Завершён |
+| 9 | PostgreSQL, SQLite, транзакции, миграции и технические журналы | Интеграционная проверка |
 | 10 | Математика и криптография | Запланирован |
 | 11 | Эксплуатационные компоненты | Запланирован |
 | 12 | Интеграция с приложениями | Запланирован |

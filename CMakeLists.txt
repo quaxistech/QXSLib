@@ -10,6 +10,9 @@ option(QXSLIB_BUILD_NET "Build QXSLib network foundation" ${PROJECT_IS_TOP_LEVEL
 option(QXSLIB_BUILD_HTTP "Build QXSLib asynchronous HTTP client" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_WEBSOCKET "Build QXSLib asynchronous WebSocket client" ${PROJECT_IS_TOP_LEVEL})
 option(QXSLIB_BUILD_SERVER "Build QXSLib asynchronous HTTP and WebSocket server" ${PROJECT_IS_TOP_LEVEL})
+option(QXSLIB_BUILD_POSTGRES "Build QXSLib PostgreSQL storage" ${PROJECT_IS_TOP_LEVEL})
+option(QXSLIB_BUILD_SQLITE "Build QXSLib SQLite storage" ${PROJECT_IS_TOP_LEVEL})
+option(QXSLIB_BUILD_JOURNAL "Build QXSLib durable SQLite operation journal" ${PROJECT_IS_TOP_LEVEL})
 
 if(QXSLIB_BUILD_HTTP AND NOT QXSLIB_BUILD_NET)
     message(FATAL_ERROR "QXSLIB_BUILD_HTTP requires QXSLIB_BUILD_NET")
@@ -19,6 +22,10 @@ if(QXSLIB_BUILD_WEBSOCKET AND NOT QXSLIB_BUILD_NET)
 endif()
 if(QXSLIB_BUILD_SERVER AND NOT QXSLIB_BUILD_NET)
     message(FATAL_ERROR "QXSLIB_BUILD_SERVER requires QXSLIB_BUILD_NET")
+endif()
+
+if(QXSLIB_BUILD_JOURNAL AND NOT QXSLIB_BUILD_SQLITE)
+    message(FATAL_ERROR "QXSLIB_BUILD_JOURNAL requires QXSLIB_BUILD_SQLITE")
 endif()
 
 # Общие свойства сохраняют прежние настройки отдельных targets. PUBLIC
@@ -234,5 +241,76 @@ if(QXSLIB_BUILD_SERVER)
                     $<TARGET_FILE:qxslib_server_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
             set_tests_properties(qxslib.server_${mode} PROPERTIES TIMEOUT 150)
         endforeach()
+    endif()
+endif()
+
+# Общий слой БД появляется только при выборе хотя бы одного backend.
+# Никаких зависимостей DB -> Net, Boost, curl, JSON или Log. SHA-256
+# для opt-in миграций использует OpenSSL Crypto, а не новый hash algorithm.
+if(QXSLIB_BUILD_POSTGRES OR QXSLIB_BUILD_SQLITE)
+    if(NOT TARGET OpenSSL::Crypto)
+        find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+    endif()
+    if(NOT TARGET Threads::Threads)
+        find_package(Threads REQUIRED)
+    endif()
+    add_library(qxs_db STATIC src/db/db.cpp src/db/migration.cpp)
+    add_library(QXS::db ALIAS qxs_db)
+    target_link_libraries(qxs_db PUBLIC QXS::core PRIVATE OpenSSL::Crypto Threads::Threads)
+    qxs_library(qxs_db)
+endif()
+
+if(QXSLIB_BUILD_POSTGRES)
+    if(NOT TARGET PostgreSQL::PostgreSQL)
+        find_package(PostgreSQL 14 REQUIRED)
+    endif()
+    add_library(qxs_postgres STATIC src/db/postgres.cpp)
+    add_library(QXS::postgres ALIAS qxs_postgres)
+    # PGconn/PGresult не видны в публичных заголовках. CMake передаёт
+    # PRIVATE link-only dependency потребителям статического архива.
+    target_link_libraries(qxs_postgres PUBLIC QXS::db PRIVATE PostgreSQL::PostgreSQL)
+    qxs_library(qxs_postgres)
+    if(QXSLIB_BUILD_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        find_program(QXSLIB_OPENSSL_EXECUTABLE NAMES openssl REQUIRED)
+        add_executable(qxslib_postgres_test tests/unit/postgres_test.cpp)
+        target_link_libraries(qxslib_postgres_test PRIVATE QXS::postgres Threads::Threads)
+        set_target_properties(qxslib_postgres_test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+        qxs_warnings(qxslib_postgres_test)
+        foreach(mode IN ITEMS wire real)
+            add_test(NAME qxslib.postgres_${mode}
+                COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/postgres_fixture.py
+                    $<TARGET_FILE:qxslib_postgres_test> ${mode} ${QXSLIB_OPENSSL_EXECUTABLE})
+            set_tests_properties(qxslib.postgres_${mode} PROPERTIES TIMEOUT 240)
+        endforeach()
+        # Только реальный кластер может быть skipped (нет server binaries,
+        # либо запуск под root). Wire fixture не требует установленной БД.
+        set_tests_properties(qxslib.postgres_real PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
+if(QXSLIB_BUILD_SQLITE)
+    if(NOT TARGET SQLite::SQLite3)
+        find_package(SQLite3 3.37 REQUIRED)
+    endif()
+    add_library(qxs_sqlite STATIC src/db/sqlite.cpp)
+    add_library(QXS::sqlite ALIAS qxs_sqlite)
+    target_link_libraries(qxs_sqlite PUBLIC QXS::db PRIVATE SQLite::SQLite3)
+    qxs_library(qxs_sqlite)
+    if(QXSLIB_BUILD_TESTS)
+        qxs_test(qxslib_sqlite_test tests/unit/sqlite_test.cpp QXS::sqlite qxslib.sqlite 60)
+        target_link_libraries(qxslib_sqlite_test PRIVATE Threads::Threads)
+    endif()
+endif()
+
+if(QXSLIB_BUILD_JOURNAL)
+    add_library(qxs_journal STATIC src/db/journal.cpp)
+    add_library(QXS::journal ALIAS qxs_journal)
+    target_link_libraries(qxs_journal PUBLIC QXS::sqlite)
+    qxs_library(qxs_journal)
+    if(QXSLIB_BUILD_TESTS)
+        qxs_test(qxslib_journal_test tests/unit/journal_test.cpp QXS::journal qxslib.journal 60)
+        target_link_libraries(qxslib_journal_test PRIVATE Threads::Threads)
     endif()
 endif()
