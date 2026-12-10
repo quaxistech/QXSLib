@@ -69,7 +69,12 @@ cmake --preset debug \
     -DQXSLIB_BUILD_SERVER=ON \
     -DQXSLIB_BUILD_POSTGRES=ON \
     -DQXSLIB_BUILD_SQLITE=ON \
-    -DQXSLIB_BUILD_JOURNAL=ON
+    -DQXSLIB_BUILD_JOURNAL=ON \
+    -DQXSLIB_BUILD_DECIMAL=ON \
+    -DQXSLIB_BUILD_MONEY=ON \
+    -DQXSLIB_BUILD_MATH=ON \
+    -DQXSLIB_BUILD_CRYPTO=ON \
+    -DQXSLIB_BUILD_ENCODING=ON
 
 cmake --build --preset debug
 
@@ -88,7 +93,12 @@ cmake --preset release \
     -DQXSLIB_BUILD_SERVER=ON \
     -DQXSLIB_BUILD_POSTGRES=ON \
     -DQXSLIB_BUILD_SQLITE=ON \
-    -DQXSLIB_BUILD_JOURNAL=ON
+    -DQXSLIB_BUILD_JOURNAL=ON \
+    -DQXSLIB_BUILD_DECIMAL=ON \
+    -DQXSLIB_BUILD_MONEY=ON \
+    -DQXSLIB_BUILD_MATH=ON \
+    -DQXSLIB_BUILD_CRYPTO=ON \
+    -DQXSLIB_BUILD_ENCODING=ON
 
 cmake --build --preset release
 
@@ -110,7 +120,12 @@ cmake -S . -B build/core-only \
     -DQXSLIB_BUILD_SERVER=OFF \
     -DQXSLIB_BUILD_POSTGRES=OFF \
     -DQXSLIB_BUILD_SQLITE=OFF \
-    -DQXSLIB_BUILD_JOURNAL=OFF
+    -DQXSLIB_BUILD_JOURNAL=OFF \
+    -DQXSLIB_BUILD_DECIMAL=OFF \
+    -DQXSLIB_BUILD_MONEY=OFF \
+    -DQXSLIB_BUILD_MATH=OFF \
+    -DQXSLIB_BUILD_CRYPTO=OFF \
+    -DQXSLIB_BUILD_ENCODING=OFF
 
 cmake --build build/core-only
 
@@ -132,7 +147,12 @@ cmake -S . -B build/http-only \
     -DQXSLIB_BUILD_SERVER=OFF \
     -DQXSLIB_BUILD_POSTGRES=OFF \
     -DQXSLIB_BUILD_SQLITE=OFF \
-    -DQXSLIB_BUILD_JOURNAL=OFF
+    -DQXSLIB_BUILD_JOURNAL=OFF \
+    -DQXSLIB_BUILD_DECIMAL=OFF \
+    -DQXSLIB_BUILD_MONEY=OFF \
+    -DQXSLIB_BUILD_MATH=OFF \
+    -DQXSLIB_BUILD_CRYPTO=OFF \
+    -DQXSLIB_BUILD_ENCODING=OFF
 
 cmake --build build/http-only
 
@@ -154,7 +174,12 @@ cmake -S . -B build/websocket-only \
     -DQXSLIB_BUILD_SERVER=OFF \
     -DQXSLIB_BUILD_POSTGRES=OFF \
     -DQXSLIB_BUILD_SQLITE=OFF \
-    -DQXSLIB_BUILD_JOURNAL=OFF
+    -DQXSLIB_BUILD_JOURNAL=OFF \
+    -DQXSLIB_BUILD_DECIMAL=OFF \
+    -DQXSLIB_BUILD_MONEY=OFF \
+    -DQXSLIB_BUILD_MATH=OFF \
+    -DQXSLIB_BUILD_CRYPTO=OFF \
+    -DQXSLIB_BUILD_ENCODING=OFF
 
 cmake --build build/websocket-only
 ctest --test-dir build/websocket-only --output-on-failure
@@ -175,7 +200,12 @@ cmake -S . -B build/server-only \
     -DQXSLIB_BUILD_SERVER=ON \
     -DQXSLIB_BUILD_POSTGRES=OFF \
     -DQXSLIB_BUILD_SQLITE=OFF \
-    -DQXSLIB_BUILD_JOURNAL=OFF
+    -DQXSLIB_BUILD_JOURNAL=OFF \
+    -DQXSLIB_BUILD_DECIMAL=OFF \
+    -DQXSLIB_BUILD_MONEY=OFF \
+    -DQXSLIB_BUILD_MATH=OFF \
+    -DQXSLIB_BUILD_CRYPTO=OFF \
+    -DQXSLIB_BUILD_ENCODING=OFF
 cmake --build build/server-only --parallel 1
 ctest --test-dir build/server-only --output-on-failure
 ```
@@ -194,6 +224,11 @@ ctest --test-dir build/server-only --output-on-failure
 | QXSLIB_BUILD_POSTGRES | PostgreSQL и общий DB слой |
 | QXSLIB_BUILD_SQLITE | SQLite и общий DB слой |
 | QXSLIB_BUILD_JOURNAL | Устойчивый журнал (требует SQLite) |
+| QXSLIB_BUILD_DECIMAL | Точная десятичная арифметика |
+| QXSLIB_BUILD_MONEY | Asset, Money, Price (требует Decimal) |
+| QXSLIB_BUILD_MATH | Checked arithmetic и статистика |
+| QXSLIB_BUILD_CRYPTO | OpenSSL EVP криптография |
+| QXSLIB_BUILD_ENCODING | HEX, Base64, Base64URL, percent-encoding |
 
 При самостоятельной сборке QXSLib эти параметры
 включены по умолчанию.
@@ -203,11 +238,12 @@ ctest --test-dir build/server-only --output-on-failure
 
 Приложение самостоятельно выбирает необходимые компоненты.
 HTTP=ON, WEBSOCKET=ON либо SERVER=ON при NET=OFF — ошибка конфигурации,
-а не неявное включение Net. JOURNAL=ON при SQLITE=OFF также ошибка.
+а не неявное включение Net. JOURNAL=ON при SQLITE=OFF и MONEY=ON при DECIMAL=OFF также ошибки.
 При сборке HTTP tests нужны Python3 и openssl CLI; Python h2 нужен
 для теста HTTP/2. WebSocket и Server tests требуют только Python3 stdlib и openssl CLI.
 PostgreSQL tests требуют Python3/openssl CLI; postgres_real дополнительно требует
 initdb/pg_ctl/postgres и непривилегированного пользователя.
+Decimal oracle использует Python3 stdlib, Crypto RSA fixture — Python3 и openssl CLI.
 Эти тестовые зависимости не нужны потребителю библиотеки.
 
 ## Доступные компоненты
@@ -231,6 +267,11 @@ initdb/pg_ctl/postgres и непривилегированного пользо�
 | PostgreSQL | QXS::postgres | libpq, Unix/TLS, parameterized SQL |
 | SQLite | QXS::sqlite | SQLite C API, WAL/FULL, parameters и cancellation |
 | Journal | QXS::journal | Устойчивый opt-in журнал неоднозначных операций |
+| Decimal | QXS::decimal | 38 значащих цифр, scale 0..38, явное rounding |
+| Money | QXS::money | Asset-safe amount, Price, fee и quantization |
+| Math | QXS::math | Checked integers, Welford/Chan, covariance, EMA, rolling moments |
+| Crypto | QXS::crypto | SHA-2/SHA-3, HMAC, RSA, Ed25519, CSPRNG, AES-256-GCM |
+| Encoding | QXS::encoding | Строгие HEX/Base64/Base64URL и percent codecs |
 
 ## Зависимости компонентов
 
@@ -248,6 +289,11 @@ initdb/pg_ctl/postgres и непривилегированного пользо�
 | QXS::postgres | QXS::db, libpq >= 14 |
 | QXS::sqlite | QXS::db, SQLite >= 3.37 |
 | QXS::journal | QXS::sqlite |
+| QXS::decimal | QXS::core, Boost.Multiprecision headers >= 1.83 |
+| QXS::money | QXS::decimal |
+| QXS::math | QXS::core |
+| QXS::crypto | QXS::core, OpenSSL Crypto >= 3.0 |
+| QXS::encoding | QXS::core |
 
 Дополнительные компоненты не должны создавать
 ненужные зависимости между собой.
@@ -264,6 +310,9 @@ initdb/pg_ctl/postgres и непривилегированного пользо�
 - Server не зависит от клиентских HTTP/WS, libcurl, JSON, Config или Log.
 - PostgreSQL и SQLite независимы, DB не требует сетевых компонентов или Boost.
 - Journal требует только SQLite и его транзитивные зависимости.
+- Decimal не зависит от compiled Boost libraries, Money зависит только от Decimal.
+- Math и Encoding не требуют Boost, OpenSSL или DB.
+- Crypto не требует Net/TLS, Encoding, JSON, DB или других дополнительных модулей.
 
 Компоненты собираются в отдельные статические библиотеки.
 
@@ -307,6 +356,11 @@ set(QXSLIB_BUILD_SERVER ON)
 set(QXSLIB_BUILD_POSTGRES ON)
 set(QXSLIB_BUILD_SQLITE ON)
 set(QXSLIB_BUILD_JOURNAL ON)
+set(QXSLIB_BUILD_DECIMAL ON)
+set(QXSLIB_BUILD_MONEY ON)
+set(QXSLIB_BUILD_MATH ON)
+set(QXSLIB_BUILD_CRYPTO ON)
+set(QXSLIB_BUILD_ENCODING ON)
 
 add_subdirectory(path/to/QXSLib)
 
@@ -322,6 +376,10 @@ target_link_libraries(
         QXS::postgres
         QXS::sqlite
         QXS::journal
+        QXS::money
+        QXS::math
+        QXS::crypto
+        QXS::encoding
 )
 ```
 
@@ -1049,6 +1107,29 @@ target_link_libraries(application PRIVATE QXS::journal)
 Полный публичный контракт, примеры, ограничения и выбор API:
 [docs/database.md](docs/database.md).
 
+## Математика и криптография
+
+Decimal — точный value type без float/double и автоматической потери
+точности. 38 цифр коэффициента и scale 0..38 после нормализации.
+Промежуточный целочисленный расчёт — fixed checked 512-bit Boost.Multiprecision.
+Все ожидаемые ошибки доступны через Result; округление явно задаётся
+в каждом неточном расчёте. Есть conversion в int64 ticks, проверка и
+округление кратности tick/lot. PostgreSQL NUMERIC сохраняется текстом.
+
+Money различает идентификаторы активов и направление Price (quote/base),
+защищает от случайного смешения единиц, вычисляет точную сумму и комиссию.
+Math предоставляет проверяемые операции над целыми, Welford/Chan, covariance,
+корреляцию, OLS, EMA и bounded rolling window. Статистика приближённая,
+не предназначена для ledger и точного финансового учёта.
+
+Crypto использует OpenSSL EVP: SHA-256/512, SHA3-256 (не Keccak), HMAC,
+RSA PKCS#1/PSS, Ed25519, CSPRNG, move-only Secret и AES-256-GCM.
+Никаких собственных криптографических алгоритмов, API signing схем
+конкретных поставщиков или автоматического журналирования секретов.
+Encoding — строгие HEX, Base64, Base64URL и percent-encoding.
+
+Полный контракт и примеры: [docs/math_crypto.md](docs/math_crypto.md).
+
 ## Документация компонентов
 
 | Компонент | Документация |
@@ -1059,6 +1140,7 @@ target_link_libraries(application PRIVATE QXS::journal)
 | WebSocket | [docs/websocket.md](docs/websocket.md) |
 | Server | [docs/server.md](docs/server.md) |
 | DB/PostgreSQL/SQLite/Journal | [docs/database.md](docs/database.md) |
+| Decimal/Money/Math/Crypto/Encoding | [docs/math_crypto.md](docs/math_crypto.md) |
 
 ## Автоматическое тестирование
 
@@ -1103,6 +1185,13 @@ target_link_libraries(application PRIVATE QXS::journal)
 | qxslib.postgres_real | Настоящий временный PG cluster, Unix/TLS, SQL, locks, pool, migrations |
 | qxslib.sqlite | Реальная SQLite, transactions, busy, cancellation, pool, migrations |
 | qxslib.journal | CAS, persistence, crash/reopen и reconciliation |
+| qxslib.decimal | Точная арифметика, пределы и rounding |
+| qxslib.decimal_oracle | 13 694 сверки с точной Python Fraction |
+| qxslib.money | Asset-safe операции, Price, fee |
+| qxslib.math | Checked arithmetic и устойчивая статистика |
+| qxslib.crypto | SHA/HMAC/Ed25519/GCM known-answer и negative tests |
+| qxslib.crypto_rsa | Двусторонняя RSA CLI interoperability, encrypted PKCS8 |
+| qxslib.encoding | RFC 4648, canonical pad bits, byte roundtrip |
 
 HTTP tests используют исключительно локальные тестовые серверы.
 HTTP/2 test сообщает skipped, если h2 отсутствует у runtime curl или
@@ -1195,6 +1284,17 @@ for consumer in postgres_consumer sqlite_consumer journal_consumer; do
 done
 ```
 
+### Внешние потребители Decimal, Money, Math, Crypto, Encoding
+
+```bash
+for consumer in decimal_consumer money_consumer math_consumer crypto_consumer encoding_consumer; do
+    cmake -S "tests/integration/$consumer" \
+        -B "build/external-$consumer" -G Ninja -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build "build/external-$consumer" && \
+    ctest --test-dir "build/external-$consumer" --output-on-failure || break
+done
+```
+
 ## Статус разработки
 
 | Этап | Компонент | Статус |
@@ -1207,10 +1307,14 @@ done
 | 6 | HTTP Client на libcurl Multi | Завершён |
 | 7 | WebSocket Client на Boost.Beast и Boost.Asio | Завершён |
 | 8 | Серверные компоненты HTTP/WS через TCP/TLS/Unix | Завершён |
-| 9 | PostgreSQL, SQLite, транзакции, миграции и технические журналы | Интеграционная проверка |
-| 10 | Математика и криптография | Запланирован |
+| 9 | PostgreSQL, SQLite, транзакции, миграции и технические журналы | Код опубликован, приёмка отложена |
+| 10 | Decimal, Money, Checked arithmetic, Statistics, Crypto, Encoding | Реализован, приёмка отложена |
 | 11 | Эксплуатационные компоненты | Запланирован |
 | 12 | Интеграция с приложениями | Запланирован |
+
+По решению владельца этапы 9–12 вносятся до общей интеграционной
+сборки и приёмочных тестов на целевой Ubuntu. Наличие кода в main
+не означает, что отложенные тесты уже прошли.
 
 Библиотека развивается по мере возникновения реальных
 потребностей проектов QUAXIS.

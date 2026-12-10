@@ -13,6 +13,11 @@ set(QXSLIB_BUILD_SERVER OFF)
 set(QXSLIB_BUILD_POSTGRES OFF)
 set(QXSLIB_BUILD_SQLITE OFF)
 set(QXSLIB_BUILD_JOURNAL OFF)
+set(QXSLIB_BUILD_DECIMAL OFF)
+set(QXSLIB_BUILD_MONEY OFF)
+set(QXSLIB_BUILD_MATH OFF)
+set(QXSLIB_BUILD_CRYPTO OFF)
+set(QXSLIB_BUILD_ENCODING OFF)
 
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../.." "${CMAKE_CURRENT_BINARY_DIR}/qxslib")
 
@@ -20,14 +25,16 @@ if(NOT TARGET QXS::core OR NOT TARGET QXS::net OR NOT TARGET QXS::websocket)
     message(FATAL_ERROR "Missing WebSocket dependencies")
 endif()
 if(TARGET QXS::json OR TARGET QXS::config OR TARGET QXS::log OR TARGET QXS::http OR TARGET QXS::server OR
-   TARGET QXS::db OR TARGET QXS::postgres OR TARGET QXS::sqlite OR TARGET QXS::journal)
+   TARGET QXS::db OR TARGET QXS::postgres OR TARGET QXS::sqlite OR TARGET QXS::journal OR
+   TARGET QXS::decimal OR TARGET QXS::money OR TARGET QXS::math OR TARGET QXS::crypto OR TARGET QXS::encoding)
     message(FATAL_ERROR "Unexpected optional components")
 endif()
 if(TARGET qxs_core_test OR TARGET qxslib_foundation_test OR
    TARGET qxslib_json_config_test OR TARGET qxslib_log_test OR
    TARGET qxslib_net_test OR TARGET qxslib_net_tls_test OR
    TARGET qxslib_http_test OR TARGET qxslib_websocket_test OR TARGET qxslib_server_test OR
-   TARGET qxslib_postgres_test OR TARGET qxslib_sqlite_test OR TARGET qxslib_journal_test)
+   TARGET qxslib_postgres_test OR TARGET qxslib_sqlite_test OR TARGET qxslib_journal_test OR
+   TARGET qxslib_decimal_test OR TARGET qxslib_money_test OR TARGET qxslib_math_test OR TARGET qxslib_crypto_test OR TARGET qxslib_encoding_test)
     message(FATAL_ERROR "Unexpected QXSLib tests")
 endif()
 add_executable(qxslib_websocket_consumer_test main.cpp)
