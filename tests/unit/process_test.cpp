@@ -41,7 +41,16 @@ namespace
         if (mode == "wait")
         {
             (void)::signal(SIGTERM, SIG_IGN);
-            (void)::write(STDOUT_FILENO, "ready", 5);
+            // Маркер подтверждает готовность child к проверке SIGTERM/SIGKILL.
+            // Не игнорируем результат write: ошибка или неполная запись
+            // означают, что fixture не готов. EINTR допускает повтор.
+            ssize_t written;
+            do
+            {
+                written = ::write(STDOUT_FILENO, "ready", 5);
+            }
+            while (written < 0 && errno == EINTR);
+            if (written != 5) return 99;
             for (;;) ::pause();
         }
         if (mode == "inherited")
