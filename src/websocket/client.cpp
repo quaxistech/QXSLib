@@ -550,7 +550,7 @@ namespace qxs::websocket
                     return end(err(std::errc::value_too_large), false);
                 ++generation;
                 attempt_started = true;
-                stage = Stage::dns;
+                stage = context->options.local ? Stage::local : Stage::dns;
                 dns_stop = std::stop_source{};
                 peer_code = 0;
                 http_status = 0;
@@ -562,6 +562,20 @@ namespace qxs::websocket
                     return end(make_error_code(Errc::callback_failed), false);
                 if (!check_connect()) return;
                 arm_stage(deadline->time_point(), [](State& s) { static_cast<void>(s.check_connect()); });
+                if (context->options.local)
+                {
+                    transport = make_local(context->strand, context->options.max_message_bytes);
+                    launch([&](Done done) { transport->connect_local(*context->options.local, std::move(done)); },
+                        [](State& s, Error ec)
+                        {
+                            if (s.ending || !s.check_connect()) return;
+                            if (ec) return s.end(transport_error(ec), true);
+                            if (auto checked = s.transport->check_local(*s.context->options.local); !checked)
+                                return s.end(checked.error(), false);
+                            s.upgrade();
+                        });
+                    return;
+                }
                 ++pending;
                 Result<void> accepted;
                 try
@@ -934,7 +948,9 @@ namespace qxs::websocket
 
     Result<std::unique_ptr<Client>> Client::create(asio::any_io_executor executor, Options options)
     {
-        if (!executor || !valid_options(options)) return std::unexpected(err(std::errc::invalid_argument));
+        if (!executor || !valid_options(options) ||
+            (options.local && (!net::valid_unix_path(options.local->path) || options.tls.identity)))
+            return std::unexpected(err(std::errc::invalid_argument));
         try
         {
             auto backoff = net::Backoff::create(options.backoff);
@@ -965,11 +981,19 @@ namespace qxs::websocket
             if (!parsed) return std::unexpected(parsed.error());
             if (parsed->scheme() != net::Scheme::ws && parsed->scheme() != net::Scheme::wss)
                 return std::unexpected(net::make_error_code(net::Errc::unsupported_scheme));
-            if (auto checked = request.policy.check_url(*parsed); !checked) return std::unexpected(checked.error());
+            if (context_->options.local)
+            {
+                if (auto checked = net::check_unix_url(*parsed, net::Scheme::ws); !checked) return std::unexpected(checked.error());
+            }
+            else
+            {
+                if (auto checked = request.policy.check_url(*parsed); !checked) return std::unexpected(checked.error());
+                if (auto checked = net::check_tls_origin(context_->options.tls, *parsed); !checked) return std::unexpected(checked.error());
+            }
             if (auto checked = validate_request(request); !checked) return std::unexpected(checked.error());
             // В plaintext профиле не принимаем дополнительные заголовки:
             // неизвестное имя может тоже содержать API key, не только Authorization.
-            if (!parsed->secure() && !request.headers.empty()) return std::unexpected(make_error_code(Errc::invalid_header));
+            if (!context_->options.local && !parsed->secure() && !request.headers.empty()) return std::unexpected(make_error_code(Errc::invalid_header));
             // Храним только канонический URL в State. Сжимаем резерв памяти
             // caller-owned строк/вектора перед долгоживущим хранением.
             std::string{}.swap(request.url);

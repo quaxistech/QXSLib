@@ -3,6 +3,7 @@
 #include <qxs/net/control.hpp>
 #include <qxs/net/endpoint.hpp>
 #include <qxs/net/tls.hpp>
+#include <qxs/net/unix.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -156,6 +157,9 @@ namespace qxs::http
         // Одна неизменяемая trust policy на экземпляр клиента.
         // Для других CA создаём другой Client и другой Multi cache.
         net::TlsClientOptions tls;
+        // Local-only client: никакого TCP, DNS, proxy, redirect и TLS.
+        // Идентичность сервера проверяется до каждого HTTP запроса.
+        std::optional<net::UnixEndpoint> local{};
     };
 
     struct Statistics

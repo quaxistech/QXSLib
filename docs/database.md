@@ -409,50 +409,44 @@ reconciliation. Не изменять metadata вручную и не испол
 
 ## 13. Устойчивый журнал операций
 
-Журнал предназначен не для всех логов и рыночных тиков, а для операций,
-которые нельзя безусловно повторить после потери ответа. В Gateway
-пример — отправка запроса на размещение/отмену ордера. Библиотека не
-содержит биржевых API и бизнес-стратегий.
+QXS::journal — durable intent, не логгер или бизнес-исполнитель.
+File-backed SQLite обязателен. Схема 0.2.0 `qxslib.operation_journal.v2`
+создаёт `main.qxs_operation_journal` STRICT с id, fingerprint, state,
+created_ms, updated_ms и metadata. Старую схему не мигрируем автоматически:
+неподходящая база отклоняется. Для нового сервиса использовать новый файл;
+не удалять старый журнал с неопределёнными реальными командами.
 
-`Journal::initialize` применяет opt-in migration SQLite scope
-`qxslib.operation_journal`. Файловая SQLite обязательна; :memory:
-отклоняется. Таблица main.qxs_operation_journal STRICT, id PRIMARY KEY,
-fingerprint SHA-256 hex (64 lowercase), state, created_ms, updated_ms,
-index(state,id). ID: 1..128 ASCII alnum, '.', '_', '-', ':'. Fingerprint
-считает приложение по своей канонической операции, включая destination и
-необходимые для уникальности идентификаторы; не сохранять исходный
-секретный payload. Hash не шифрование, не защита слабых секретов от перебора.
+`Intent{id,fingerprint,metadata}`: id 1..128 ASCII alnum, `.`, `_`, `-`, `:`;
+fingerprint SHA-256 lowercase hex; metadata <= 8192 байт, без NUL. Metadata
+содержит только идентификаторы для reconciliation, не ключи и не payloads.
+Fingerprint считает приложение; хэш не шифрование.
 
 ```text
-reserved --- CAS, durable commit ---> uncertain --- evidence ---> confirmed
+reserved --- CAS, durable commit ---> uncertain ---> confirmed / rejected
     |                                  |
-    +--- known not sent ---> rejected  +--- definitive evidence ---> rejected
+    +---- proof not sent ---> not_sent +---- proof not sent ---> not_sent
 ```
 
-1. reserve(id,fingerprint) атомарно вставляет запись либо возвращает
-   существующую, если fingerprint совпадает. Несовпадение — conflict.
-2. До внешней отправки выполнить transition(reserved,uncertain). Только
-   `Outcome<bool>` с true после успешного COMMIT даёт право начать
-   отправку. false, ошибка или неизвестный commit НЕ дают такого права.
-3. Передать операцию внешней системе один раз, с её client order ID или
-   другим прикладным idempotency key (если протокол его поддерживает).
-4. После достоверного внешнего подтверждения выполнить
-   uncertain -> confirmed/rejected. Не считать socket write подтверждением.
-5. После restart читать uncertain(after_id,count) страницами и
-   reconciliate через надёжные API; не отправлять повтор автоматически.
+`reserve(session,intent)` вставляет reserved, разрешения отправки нет.
+`begin(session,intent)` атомарно вставляет uncertain вместе с metadata.
+Только `inserted=true` после COMMIT даёт право отправить один раз. Duplicate
+с тем же fingerprint и metadata не даёт повторного разрешения; конфликт
+отклоняется. Для reserved право выдаёт только CAS reserved->uncertain.
+Ошибки или неизвестный COMMIT не дают разрешения. Terminal states
+необратимы до retention. Сетевой write не доказывает исполнение.
 
-Если процесс погиб между durable uncertain и фактической отправкой,
-операция останется uncertain, даже если на самом деле ничего не было
-отправлено. Это сознательный консервативный выбор: отсутствие ответа
-не означает отсутствие операции. Прикладной reconciliation разрешает
-неопределённость. Exactly-once удалённой системы не гарантируется.
-Concurrent producers / процессы конкурируют за один CAS; возвращённый
-true относится только к победившему переходу. Переходы terminal назад
-запрещены. reserve повторно не выдаёт право отправки. Отказ до отправки
-можно зафиксировать reserved -> rejected. Не удаляем unresolved записи,
-не делаем автоматическое удаление terminal; retention/архивация — политика
-приложения. Временная метка wall clock UTC ms, updated_ms не убывает
-за счёт max(previous,new), не используется как право отправки.
+`read`, `unresolved(after_id,count)` — чтение и keyset pagination обоих
+незавершённых состояний. После crash/resume приложение сверяет результат
+по документированному внешнему read API; библиотека никогда не повторяет
+внешнюю операцию. `prune_terminal(cutoff_ms,count)` — ограниченная транзакция,
+удаляющая только confirmed/rejected/not_sent с updated_ms <= cutoff.
+Retention задаёт приложение, например 31 день, с учётом срока внешней
+идемпотентности; не удалять неопределённые намерения. Wall clock UTC ms
+не является источником права отправки, updated_ms не убывает.
+
+Все методы блокируют worker; эксклюзивный Session нельзя использовать
+одновременно из нескольких потоков. Для конкурентных workers — отдельные
+leases SQLite. CAS и INSERT атомарны между Session и процессами.
 
 ## 14. Тестирование
 

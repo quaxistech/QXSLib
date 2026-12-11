@@ -3,6 +3,7 @@
 #include <qxs/net/control.hpp>
 #include <qxs/net/endpoint.hpp>
 #include <qxs/net/tls.hpp>
+#include <qxs/net/unix.hpp>
 
 #include <boost/asio/any_io_executor.hpp>
 
@@ -58,7 +59,7 @@ namespace qxs::websocket
     };
 
     enum class Status { connecting, open, disconnected, stopped };
-    enum class Stage { none, dns, tcp, tls, upgrade, read, write, close, callback };
+    enum class Stage { none, dns, tcp, local, tls, upgrade, read, write, close, callback };
 
     // generation увеличивается при каждой попытке соединения, включая
     // неуспешные. После open приложение должно восстановить подписки
@@ -110,6 +111,7 @@ namespace qxs::websocket
         std::uint32_t max_reconnects = 5; // 0 отключает автоматический reconnect
         net::BackoffOptions backoff{};
         net::TlsClientOptions tls{};
+        std::optional<net::UnixEndpoint> local{};
     };
 
     struct Request

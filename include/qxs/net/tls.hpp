@@ -7,10 +7,19 @@
 #include <openssl/ssl.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace qxs::net
 {
+    struct TlsIdentity
+    {
+        // Точный HTTPS/WSS origin, target только "/". Сертификат нельзя
+        // отправить другому host/port/scheme или при redirect.
+        std::string origin;
+        std::string certificate_chain_file;
+        std::string private_key_file;
+    };
     struct TlsClientOptions
     {
         // Использовать системное хранилище
@@ -25,7 +34,14 @@ namespace qxs::net
         // Не из URL, ответа удалённого сервера
         // или других недоверенных данных.
         std::string ca_file;
+        std::optional<TlsIdentity> identity{};
     };
+
+    // Проверяется перед DNS, в том числе для запросов без авторизации.
+    [[nodiscard]] Result<void> check_tls_origin(const TlsClientOptions&, const Url&);
+    // Копируем заранее загруженную identity из immutable SSL_CTX в новый
+    // контекст libcurl. SSL_CTX и private key не экспортируются вызывающему API.
+    [[nodiscard]] Result<void> copy_tls_identity(SSL_CTX* destination, SSL_CTX* source) noexcept;
 
     // ========================================================
     // Создание безопасного TLS client context.

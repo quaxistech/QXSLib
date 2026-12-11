@@ -18,6 +18,8 @@ namespace qxs::websocket::detail
     public:
         virtual ~Transport() = default;
         virtual void connect(const net::ResolvedEndpoint&, Done) = 0;
+        virtual void connect_local(const net::UnixEndpoint&, Done) = 0;
+        virtual Result<void> check_local(const net::UnixEndpoint&) = 0;
         virtual Result<void> configure_tls(const net::Url&) = 0;
         virtual void tls_handshake(Done) = 0;
         virtual Result<void> check_tls() = 0;
@@ -32,6 +34,7 @@ namespace qxs::websocket::detail
         virtual std::uint16_t close_code() const noexcept = 0;
     };
 
+    std::unique_ptr<Transport> make_local(boost::asio::any_io_executor, std::size_t);
     std::unique_ptr<Transport> make_plain(boost::asio::any_io_executor, std::size_t);
     std::unique_ptr<Transport> make_tls(boost::asio::any_io_executor,
         boost::asio::ssl::context&, std::size_t);

@@ -44,6 +44,7 @@ namespace qxs::server::detail
     struct UnixPath final
     {
         int dir = -1;
+        int lock_fd = -1;
         std::string name;
         dev_t device = 0;
         ino_t inode = 0;
@@ -52,8 +53,8 @@ namespace qxs::server::detail
         UnixPath() = default;
         UnixPath(const UnixPath&) = delete;
         UnixPath& operator=(const UnixPath&) = delete;
-        Result<std::string> prepare(const std::string& path);
-        Result<void> claim();
+        Result<std::string> prepare(const Options&);
+        Result<void> claim(const Options&);
         std::error_code cleanup() noexcept;
     };
     Result<std::unique_ptr<ssl::context>> make_tls_context(const TlsOptions&);

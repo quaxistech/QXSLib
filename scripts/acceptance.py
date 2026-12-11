@@ -42,7 +42,7 @@ PHASES = ("debug", "release", "asan", "tsan", "isolation", "external", "invalid"
 # CTest until-fail: первая ошибка останавливает повтор именно данного test.
 # Никакого until-pass, скрывающего flaky failure.
 STRESS = {
-    "http_plain": 100, "http_tls": 20, "http_h2": 20, "http_dns": 100,
+    "http_plain": 100, "http_tls": 20, "http_h2": 20, "http_dns": 100, "transport_v2": 20,
     "websocket_plain": 100, "websocket_tls": 20, "websocket_dns": 100,
     "server_plain": 50, "server_tls": 20, "server_mtls": 20, "server_unix": 50, "server_pressure": 50,
     "postgres_wire": 50, "postgres_real": 10, "sqlite": 50, "journal": 50,
@@ -54,7 +54,7 @@ STRESS = {
 # TSan omits JSON only (известный конфликт инструмента с используемой
 # Boost.JSON конфигурацией). E2E driver остаётся, example launcher без JSON
 # не собирается. Никаких suppressions для фактических race reports.
-COUNTS = {"debug": 38, "release": 38, "asan": 38, "tsan": 36}
+COUNTS = {"debug": 39, "release": 39, "asan": 39, "tsan": 37}
 
 
 class Failed(RuntimeError):
@@ -220,7 +220,7 @@ def stress():
         ctest("stress-release-" + name, BUILD / "release", 1, "release", rf"^qxslib\.{name}$", repeats)
     # Полный отложенный контур (9–12) под санитайзерами. Серверный и WS
     # контур также повторяем; TSan пропускает только отсутствующий launcher.
-    names = ("websocket_plain", "websocket_tls", "websocket_dns", "server_plain", "server_tls", "server_mtls",
+    names = ("transport_v2", "websocket_plain", "websocket_tls", "websocket_dns", "server_plain", "server_tls", "server_mtls",
              "server_unix", "server_pressure", "postgres_wire", "postgres_real", "sqlite", "journal", "decimal",
              "decimal_oracle", "money", "math", "crypto", "crypto_rsa", "encoding", "concurrency", "process",
              "metrics", "health", "cli", "runtime", "integration_sqlite", "integration_pg", "integration_example")

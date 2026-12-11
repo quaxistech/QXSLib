@@ -538,8 +538,9 @@ IP literal:
 удалённого приложения или его содержимого.
 
 Автоматическая загрузка CRL и OCSP,
-обязательное OCSP stapling, mTLS и certificate pinning
-не входят в текущий клиентский TLS-профиль.
+обязательное OCSP stapling и certificate pinning
+не входят в текущий клиентский TLS-профиль. Клиентский mTLS реализован
+через immutable TlsIdentity, привязанную к конкретному origin.
 
 ## Ошибки
 
@@ -577,3 +578,17 @@ query parameters или содержимое сертификатов.
 
 Внешние биржевые API и реальные торговые операции
 для тестирования не используются.
+
+## Локальный транспорт и TLS identity
+
+`qxs/net/unix.hpp`: `valid_unix_path`, `UnixPeer`, `UnixEndpoint`,
+`unix_peer`, `check_unix_peer`, `check_unix_url`. Все локальные проверки
+на основе Linux `getpeername` и `SO_PEERCRED`. Endpoint принадлежит
+доверенной конфигурации клиента. Не заменяет authorization приложения.
+
+`TlsClientOptions::identity` — точный origin (HTTPS/WSS), PEM chain и
+PEM private key из отдельного безопасного файла. `check_tls_origin`
+вызывается до DNS/connect. `create_client_tls_context` загружает identity
+и trust один раз; `copy_tls_identity` копирует её в новый SSL_CTX curl.
+Проверка SAN/CA остаётся обязательной. Passphrase prompt отсутствует;
+для ротации требуется новый контекст. Не использовать TLS_KEYLOG.

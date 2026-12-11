@@ -1,4 +1,5 @@
 #include "internal.hpp"
+#include <limits>
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -195,6 +196,12 @@ namespace qxs::server::detail
             o.allowed_hosts.size() > 128 || o.address.size() > 128 || o.address.find('\0') != std::string::npos ||
             (!o.unix_path.empty() && (o.tls || o.port != 0)))
             return std::unexpected(ec(std::errc::invalid_argument));
+        if ((o.unix_recover_stale && o.unix_path.empty()) || (!o.unix_group && !o.unix_allowed_uids.empty()) ||
+            (o.unix_group && (o.unix_path.empty() || o.unix_allowed_uids.empty() || o.unix_allowed_uids.size() > 1024 ||
+                *o.unix_group == std::numeric_limits<std::uint32_t>::max())))
+            return std::unexpected(ec(std::errc::invalid_argument));
+        for (const auto uid : o.unix_allowed_uids)
+            if (uid == std::numeric_limits<std::uint32_t>::max()) return std::unexpected(ec(std::errc::invalid_argument));
         for (const auto& host : o.allowed_hosts)
             if (!valid_host(host)) return std::unexpected(ec(std::errc::invalid_argument));
         // Все слагаемые ограничены выше, поэтому uint64_t не переполняется.

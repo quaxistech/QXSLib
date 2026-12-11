@@ -184,10 +184,10 @@ CMake cache выбранных конфигураций; по умолчанию
 
 | Фаза | Проверка |
 |---|---|
-| debug | 38 тестов, 23 статических архива |
-| release | 38 тестов, 23 архива |
-| asan | 38 тестов, AddressSanitizer + UndefinedBehaviorSanitizer + Werror |
-| tsan | 36 тестов, 21 архив, JSON/Config отключены; E2E driver сохранён |
+| debug | 39 тестов, 23 статических архива |
+| release | 39 тестов, 23 архива |
+| asan | 39 тестов, AddressSanitizer + UndefinedBehaviorSanitizer + Werror |
+| tsan | 37 тестов, 21 архив, JSON/Config отключены; E2E driver сохранён |
 | isolation | 21 конфигурация / 87 тестов |
 | external | 20 независимых consumers, включая полноценное приложение |
 | invalid | 9 конкретных ожидаемых ошибок CMake |
@@ -218,7 +218,7 @@ python3 scripts/acceptance.py --phase asan --jobs 1
 
 ## Версионирование и внедрение в приложения
 
-Текущая версия проекта остаётся 0.1.0 в корневом CMakeLists.txt. Не создаём
+Текущая версия проекта 0.2.0 в корневом CMakeLists.txt. Не создаём
 release tag до полной приёмки на целевой Ubuntu. После исправления всех
 ошибок фиксируем точный принятый commit; только он может использоваться
 как pin в приложениях. Не ссылаться на движущуюся ветку main в production.

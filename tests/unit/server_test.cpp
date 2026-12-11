@@ -241,7 +241,18 @@ int main(int argc, char** argv)
         if (mode == "unix")
         {
             auto duplicate = srv::Server::listen(io.get_executor(), o, {});
-            if (duplicate || duplicate.error() != std::errc::file_exists) return 1;
+            if (duplicate)
+            {
+                std::cerr << "duplicate Unix listener unexpectedly started\n";
+                return 1;
+            }
+            if (duplicate.error() != std::errc::file_exists)
+            {
+                std::cerr << "duplicate Unix listener: expected file_exists, got "
+                          << duplicate.error().category().name() << ':' << duplicate.error().value()
+                          << ' ' << duplicate.error().message() << '\n';
+                return 1;
+            }
         }
         auto work = boost::asio::make_work_guard(io);
         std::jthread a([&] { io.run(); });

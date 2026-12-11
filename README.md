@@ -1127,7 +1127,7 @@ target_link_libraries(application PRIVATE QXS::websocket)
 - WS: явная авторизация upgrade, выбранный subprotocol, text/binary,
   server push, bounded queue, idle ping/pong, close handshake.
 - TLS >= 1.2, опциональный обязательный mTLS, SHA-256 identity сертификата.
-- Unix: частный каталог 0700, socket 0600, SO_PEERCRED, inode-safe cleanup.
+- Unix: default 0700/0600; явный group profile 0750/0710 + 0660 и UID allowlist, SO_PEERCRED, inode-safe cleanup.
 - Глобальный/per-IP admission, лимиты буферов, таймеры, drain/abort и статистика.
 - C++23 coroutines через Asio awaitable; без отдельного потока на соединение.
 
@@ -1161,8 +1161,7 @@ statement; persistent prepared cache/ORM не вводятся. NUMERIC PostgreS
 - SQLite: приватный каталог 0700, WAL, FULL, FK, defensive, authorizer,
   progress/busy handler, лимиты результатов.
 - Opt-in миграции: непрерывные versions, SHA-256, DB lock, атомарный commit.
-- Journal: отдельная файловая SQLite, reserve, durable CAS uncertain,
-  terminal reconciliation, никаких blind retries и секретных payloads.
+- Journal: файловая SQLite, атомарный intent + metadata, reserve/CAS или begin, NOT_SENT, unresolved pagination и terminal retention; никаких blind retries и секретных payloads.
 
 ```cmake
 # Для локального журнала без Net/HTTP/Boost/libpq:
@@ -1405,7 +1404,7 @@ done
 
 Подробное описание: [docs/integration.md](docs/integration.md).
 Полная standalone test configuration включает ещё три end-to-end теста
-(38 CTest всего); TSan без JSON сохраняет два основных E2E сценария (36).
+(39 CTest всего); TSan без JSON сохраняет два основных E2E сценария (37).
 Пример `qxslib_example_service` использует CLI/config/secrets/log/runtime,
 HTTP/WS Server, Worker Pool, SQLite/PostgreSQL ledger, Journal и Money.
 Это локальное синтетическое приложение, не реальная торговая система.
@@ -1455,3 +1454,17 @@ python3 scripts/acceptance.py --phase all --jobs 1
 Для внешних интеграций необходимо предварительно
 изучать актуальную официальную документацию
 соответствующих библиотек и поставщиков API.
+
+## QXSLib 0.2.0 — универсальные транспорты и журнал
+
+HTTP/WS Client поддерживает TCP/TLS, mTLS client identity с точным origin
+и проверенный Unix peer. Server поддерживает default same-UID и явно
+настроенный групповой доступ. Приложения используют один сетевой слой
+QXSLib, а не собственные реализации IPC. Journal имеет собственную схему
+с атомарной metadata и отдельным NOT_SENT. Старые journal DB не меняются
+автоматически. См. [docs/transport-v2.md](docs/transport-v2.md).
+
+Целевая полная CTest matrix: Debug/Release/ASan 39, TSan 37; дополнительно
+isolation, external consumers, invalid configs, umask, stress, final.
+Результат приёмки определяется реальным запуском `scripts/acceptance.py`,
+а не количеством зарегистрированных тестов.

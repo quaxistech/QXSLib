@@ -4,6 +4,7 @@
 #include <qxs/net/error.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/connect.hpp>
+#include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/beast/core.hpp>
 #include <boost/beast/websocket.hpp>
@@ -20,17 +21,21 @@ namespace qxs::websocket::detail
     namespace ws = beast::websocket;
     using Tcp = asio::ip::tcp;
 
-    template <bool Secure>
+    using LocalSocket = asio::local::stream_protocol::socket;
+    // Тот же Beast transport, что используется QXS::server для Unix.
+    template <bool Secure, bool Local = false>
     class Stream final : public Transport
     {
-        using Layer = std::conditional_t<Secure, asio::ssl::stream<Tcp::socket>, Tcp::socket>;
+        static_assert(!Secure || !Local);
+        using Socket = std::conditional_t<Local, LocalSocket, Tcp::socket>;
+        using Layer = std::conditional_t<Secure, asio::ssl::stream<Socket>, Socket>;
         // false полностью исключает permessage-deflate: нет распаковки
         // недоверенных сообщений и скрытой зависимости от компрессии.
         ws::stream<Layer, false> stream_;
         beast::flat_buffer buffer_;
         ws::response_type response_;
 
-        Tcp::socket& socket() noexcept { return beast::get_lowest_layer(stream_); }
+        Socket& socket() noexcept { return beast::get_lowest_layer(stream_); }
 
     public:
         Stream(asio::any_io_executor ex, std::size_t limit) requires (!Secure)
@@ -51,18 +56,33 @@ namespace qxs::websocket::detail
         {
             // async_connect перебирает только утверждённые endpoints. Ни
             // hostname, ни системный DNS повторно в Asio не передаются.
-            asio::async_connect(socket(), resolved.addresses(),
-                [done = std::move(done)](Error ec, const Tcp::endpoint&) { done(ec); });
+            if constexpr (!Local)
+                asio::async_connect(socket(), resolved.addresses(),
+                    [done = std::move(done)](Error ec, const Tcp::endpoint&) { done(ec); });
+            else asio::post(stream_.get_executor(), [done = std::move(done)] { done(boost::system::errc::make_error_code(boost::system::errc::invalid_argument)); });
         }
 
+        void connect_local(const net::UnixEndpoint& endpoint, Done done) override
+        {
+            if constexpr (Local) socket().async_connect(asio::local::stream_protocol::endpoint(endpoint.path), std::move(done));
+            else asio::post(stream_.get_executor(), [done = std::move(done)] { done(boost::system::errc::make_error_code(boost::system::errc::invalid_argument)); });
+        }
+        Result<void> check_local(const net::UnixEndpoint& endpoint) override
+        {
+            if constexpr (Local) return net::check_unix_peer(socket().native_handle(), endpoint);
+            return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+        }
         Result<void> check_peer(const net::ResolvedEndpoint& resolved) override
         {
-            Error ec;
-            const auto peer = socket().remote_endpoint(ec);
-            if (ec) return std::unexpected(static_cast<std::error_code>(ec));
-            if (!resolved.allows_peer(peer))
-                return std::unexpected(net::make_error_code(net::Errc::address_denied));
-            return {};
+            if constexpr (!Local)
+            {
+                Error ec;
+                const auto peer = socket().remote_endpoint(ec);
+                if (ec) return std::unexpected(static_cast<std::error_code>(ec));
+                if (!resolved.allows_peer(peer)) return std::unexpected(net::make_error_code(net::Errc::address_denied));
+                return {};
+            }
+            return std::unexpected(std::make_error_code(std::errc::invalid_argument));
         }
 
         Result<void> configure_tls(const net::Url& url) override

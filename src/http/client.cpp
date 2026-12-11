@@ -10,6 +10,8 @@
 
 #include <sys/eventfd.h>
 #include <sys/socket.h>
+#include <sys/un.h>
+#include <cstddef>
 #include <netinet/in.h>
 #include <unistd.h>
 
@@ -106,10 +108,8 @@ namespace qxs::http
 
         struct EasyDeleter { void operator()(CURL* p) const noexcept { curl_easy_cleanup(p); } };
         struct MultiDeleter { void operator()(CURLM* p) const noexcept { curl_multi_cleanup(p); } };
-        struct StoreDeleter { void operator()(X509_STORE* p) const noexcept { X509_STORE_free(p); } };
         using Easy = std::unique_ptr<CURL, EasyDeleter>;
         using Multi = std::unique_ptr<CURLM, MultiDeleter>;
-        using Store = std::unique_ptr<X509_STORE, StoreDeleter>;
 
         // curl_slist_append при ошибке возвращает nullptr, но прежний
         // список остаётся у владельца. Нельзя сразу присваивать результат
@@ -359,12 +359,12 @@ namespace qxs::http
         {
             Job(Request r, net::Url parsed, Client::Handler completion,
                 std::stop_token token_, std::size_t charge_, const Options& opts,
-                X509_STORE* trust_, const std::atomic<bool>& closing_, int fd)
+                SSL_CTX* tls_, const std::atomic<bool>& closing_, int fd)
                 : url(std::move(parsed)), policy(std::move(r.policy)), deadline(r.deadline),
                   method(r.method), headers(std::move(r.headers)), body(std::move(r.body)),
                   redirects(r.redirects), max_redirects(r.max_redirects), decompress(r.decompress),
                   handler(std::move(completion)), token(token_), charge(charge_), options(opts),
-                  trust(trust_), closing(closing_), registration(std::in_place, token, Wake{fd})
+                  tls(tls_), closing(closing_), registration(std::in_place, token, Wake{fd})
             {
                 if (redirects != RedirectMode::disabled) visited.push_back(url.text());
             }
@@ -382,7 +382,9 @@ namespace qxs::http
             const std::stop_token token;
             const std::size_t charge;
             const Options& options;
-            X509_STORE* const trust;
+            SSL_CTX* const tls;
+            // В Unix profile каждое Easy имеет собственный свежий socket.
+            curl_socket_t local_socket = CURL_SOCKET_BAD;
             const std::atomic<bool>& closing;
             const Clock::time_point accepted_at = Clock::now();
             std::optional<std::stop_callback<Wake>> registration;
@@ -421,6 +423,7 @@ namespace qxs::http
                 // Вызывать только после remove_handle. Нет освобождения
                 // callback state/slists, пока handle находится в Multi.
                 easy.reset();
+                local_socket = CURL_SOCKET_BAD;
                 request_headers.clear();
                 connect_to.clear();
                 response = {};
@@ -548,6 +551,21 @@ namespace qxs::http
                 auto& j = *static_cast<Job*>(opaque);
                 try
                 {
+                    if (j.options.local)
+                    {
+                        if (purpose != CURLSOCKTYPE_IPCXN || !address || address->family != AF_UNIX ||
+                            address->socktype != SOCK_STREAM || address->protocol != 0 ||
+                            address->addrlen < offsetof(sockaddr_un, sun_path) + j.options.local->path.size() + 1 ||
+                            address->addrlen > sizeof(sockaddr_un))
+                        { j.set_error(make_error_code(Errc::peer_denied)); return CURL_SOCKET_BAD; }
+                        sockaddr_un sa{};
+                        std::memcpy(&sa, &address->addr, address->addrlen);
+                        if (sa.sun_family != AF_UNIX || std::string_view(sa.sun_path, j.options.local->path.size()) != j.options.local->path ||
+                            sa.sun_path[j.options.local->path.size()] != '\0')
+                        { j.set_error(make_error_code(Errc::peer_denied)); return CURL_SOCKET_BAD; }
+                        j.local_socket = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+                        return j.local_socket;
+                    }
                     if (purpose != CURLSOCKTYPE_IPCXN || !address || address->socktype != SOCK_STREAM ||
                         (address->protocol != 0 && address->protocol != IPPROTO_TCP))
                     {
@@ -600,10 +618,13 @@ namespace qxs::http
                 // В исходниках curl 8.18 callback выполняется после setup
                 // CA store и до SSL_new. Заменяем store целиком, не добавляем
                 // случайно системные CA в профиль custom-only.
-                if (!ctx || SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 ||
-                    X509_STORE_up_ref(j.trust) != 1)
+                auto* trust = SSL_CTX_get_cert_store(j.tls);
+                if (!ctx || !trust || SSL_CTX_set_min_proto_version(ctx, TLS1_2_VERSION) != 1 ||
+                    X509_STORE_up_ref(trust) != 1)
                     return CURLE_SSL_CERTPROBLEM;
-                SSL_CTX_set_cert_store(ctx, j.trust);
+                SSL_CTX_set_cert_store(ctx, trust);
+                if (j.options.tls.identity && !net::copy_tls_identity(ctx, j.tls))
+                    return CURLE_SSL_CERTPROBLEM;
                 SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, nullptr);
                 SSL_CTX_set_options(ctx, SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION | SSL_OP_NO_TICKET);
                 SSL_CTX_set_keylog_callback(ctx, nullptr);
@@ -659,6 +680,13 @@ namespace qxs::http
                     {
                         j.set_error(make_error_code(Errc::replay_denied));
                         return CURL_PREREQFUNC_ABORT;
+                    }
+                    if (j.options.local)
+                    {
+                        const auto checked = net::check_unix_peer(j.local_socket, *j.options.local);
+                        if (!checked) { j.set_error(make_error_code(Errc::peer_denied)); return CURL_PREREQFUNC_ABORT; }
+                        j.attempt_started = j.ever_started = true;
+                        return CURL_PREREQFUNC_OK;
                     }
                     boost::system::error_code error;
                     if (!remote || port <= 0 || port > 65535)
@@ -757,9 +785,20 @@ namespace qxs::http
             set(e, CURLOPT_PATH_AS_IS, 1L);
             set(e, CURLOPT_URL, j.url.text().c_str());
             set(e, CURLOPT_REQUEST_TARGET, j.url.target().c_str());
-            j.connect_to.append(numeric_target(j.selected()));
-            set(e, CURLOPT_CONNECT_TO, j.connect_to.head);
-            set(e, CURLOPT_IPRESOLVE, static_cast<long>(j.selected().address().is_v6() ? CURL_IPRESOLVE_V6 : CURL_IPRESOLVE_V4));
+            if (j.options.local)
+            {
+                set(e, CURLOPT_UNIX_SOCKET_PATH, j.options.local->path.c_str());
+                // PREREQ получает descriptor из OPENSOCKET. Reuse не
+                // вызывает OPENSOCKET; нельзя использовать stale descriptor.
+                set(e, CURLOPT_FRESH_CONNECT, 1L);
+                set(e, CURLOPT_FORBID_REUSE, 1L);
+            }
+            else
+            {
+                j.connect_to.append(numeric_target(j.selected()));
+                set(e, CURLOPT_CONNECT_TO, j.connect_to.head);
+                set(e, CURLOPT_IPRESOLVE, static_cast<long>(j.selected().address().is_v6() ? CURL_IPRESOLVE_V6 : CURL_IPRESOLVE_V4));
+            }
             set(e, CURLOPT_OPENSOCKETFUNCTION, &Job::open_socket);
             set(e, CURLOPT_OPENSOCKETDATA, static_cast<void*>(&j));
             set(e, CURLOPT_PREREQFUNCTION, &Job::prereq);
@@ -911,15 +950,15 @@ namespace qxs::http
 
     struct Client::Impl
     {
-        explicit Impl(Options opts, int feature_bits, Store trusted)
-            : options(std::move(opts)), features(feature_bits), trust(std::move(trusted)),
+        explicit Impl(Options opts, int feature_bits, std::unique_ptr<boost::asio::ssl::context> context)
+            : options(std::move(opts)), features(feature_bits), tls(std::move(context)),
               guard(boost::asio::make_work_guard(dns_context)), multi(curl_multi_init())
         {
         }
 
         const Options options;
         const int features;
-        Store trust;
+        std::unique_ptr<boost::asio::ssl::context> tls;
         Event event;
         boost::asio::io_context dns_context;
         boost::asio::executor_work_guard<boost::asio::io_context::executor_type> guard;
@@ -1013,7 +1052,17 @@ namespace qxs::http
                 auto url = net::parse_url(r.url);
                 if (!url) return reject(url.error());
                 if (!is_http(*url)) return reject(net::make_error_code(net::Errc::unsupported_scheme));
-                if (const auto allowed = r.policy.check_url(*url); !allowed) return reject(allowed.error());
+                if (options.local)
+                {
+                    if (auto allowed = net::check_unix_url(*url, net::Scheme::http); !allowed) return reject(allowed.error());
+                    if (r.redirects != RedirectMode::disabled) return reject(make_error_code(Errc::redirect_denied));
+                }
+                else
+                {
+                    if (const auto allowed = r.policy.check_url(*url); !allowed) return reject(allowed.error());
+                    if (const auto allowed = net::check_tls_origin(options.tls, *url); !allowed) return reject(allowed.error());
+                    if (options.tls.identity && r.redirects != RedirectMode::disabled) return reject(make_error_code(Errc::redirect_denied));
+                }
                 {
                     std::lock_guard lock(mutex);
                     if (closed.load(std::memory_order_relaxed)) { ++stats.rejected; return std::unexpected(make_error_code(Errc::client_closed)); }
@@ -1029,7 +1078,7 @@ namespace qxs::http
                     // Резервируем admission под mutex до публикации Job.
                     // Если выделение памяти не удалось, счётчики не меняем.
                     auto job = std::make_unique<Job>(std::move(r), std::move(*url),
-                        std::move(handler), token, *charge, options, trust.get(), closed, event.fd);
+                        std::move(handler), token, *charge, options, tls->native_handle(), closed, event.fd);
                     pending.push_back(std::move(job));
                     ++stats.accepted;
                     ++stats.pending;
@@ -1192,7 +1241,7 @@ namespace qxs::http
                 if (j.attached) continue;
                 try
                 {
-                    if (!j.resolving && !j.resolved) start_dns(*current);
+                    if (!j.options.local && !j.resolving && !j.resolved) start_dns(*current);
                     if (j.resolving)
                     {
                         std::optional<Result<net::ResolvedEndpoint>> result;
@@ -1227,7 +1276,7 @@ namespace qxs::http
                 // Только fallback подключения до разрешения отправки
                 // запроса. Не выполняем повтор POST после send/receive.
                 // Абсолютный deadline общий для всех адресов.
-                if (!j.attempt_started && (code == CURLE_COULDNT_CONNECT || code == CURLE_OPERATION_TIMEDOUT) &&
+                if (!j.options.local && !j.attempt_started && (code == CURLE_COULDNT_CONNECT || code == CURLE_OPERATION_TIMEDOUT) &&
                     j.candidate + 1 < j.resolved->addresses().size() && !j.deadline.expired())
                 {
                     detach(j);
@@ -1365,22 +1414,21 @@ namespace qxs::http
     {
         try
         {
-            if (!valid_options(options)) return std::unexpected(ec(std::errc::invalid_argument));
+            if (!valid_options(options) || (options.local && (!net::valid_unix_path(options.local->path) || options.tls.identity)))
+                return std::unexpected(ec(std::errc::invalid_argument));
             const auto& global = runtime();
             if (global.code != CURLE_OK) return std::unexpected(easy_error(global.code));
             const auto* version = curl_version_info(CURLVERSION_NOW);
             if (!version || version->version_num < 0x080a00 || !(version->features & CURL_VERSION_THREADSAFE) ||
                 !version->ssl_version || !std::string_view(version->ssl_version).starts_with("OpenSSL/3."))
                 return std::unexpected(make_error_code(Errc::unsupported_runtime));
-            // Используем уже утверждённые правила Net для загрузки доверия.
-            // В curl передаётся X509_STORE, не Asio SSL_CTX/SSL stream.
+            if (options.local && !(version->features & CURL_VERSION_UNIX_SOCKETS))
+                return std::unexpected(make_error_code(Errc::unsupported_runtime));
+            // Неизменяемый context владеет trust store и mTLS identity.
+            // Curl получает отдельный SSL_CTX с копией этих настроек.
             auto context = net::create_client_tls_context(options.tls);
             if (!context) return std::unexpected(context.error());
-            auto* store = SSL_CTX_get_cert_store((*context)->native_handle());
-            if (!store || X509_STORE_up_ref(store) != 1)
-                return std::unexpected(net::make_error_code(net::Errc::tls_setup_failed));
-            Store trusted(store);
-            auto impl = std::make_unique<Impl>(std::move(options), version->features, std::move(trusted));
+            auto impl = std::make_unique<Impl>(std::move(options), version->features, std::move(*context));
             impl->initialize();
             return std::unique_ptr<Client>(new Client(std::move(impl)));
         }

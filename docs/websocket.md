@@ -353,3 +353,18 @@ CLI (уже используются HTTP тестами); Python h2 для WebS
 - [Boost.Beast 1.90.0: timeout options](https://github.com/boostorg/beast/blob/boost-1.90.0/include/boost/beast/websocket/stream_base.hpp)
 - [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455), [RFC 3629](https://www.rfc-editor.org/rfc/rfc3629)
 - [Сетевое ядро QXSLib](net.md).
+
+## Unix WebSocket и mTLS client (0.2.0)
+
+`Options.local = net::UnixEndpoint{path, server_uid, optional_gid}`:
+URL только `ws://localhost/...`. Внутренний transport на Asio local socket
+проходит через тот же State, очередь, deadline, reconnect и generation;
+DNS/TCP/TLS не вызываются. До WebSocket upgrade проверяются kernel peer
+credentials; несовпадение UID/GID терминально, не reconnect. Plaintext
+TCP по-прежнему не принимает прикладные headers; Unix допускает их после
+проверки peer. Binary messages сохраняются без преобразования.
+
+`Options.tls.identity = net::TlsIdentity{origin, chain_file, key_file}`
+для точного WSS origin. mTLS использует immutable TLS context, не
+отправляет client certificate другому origin. Ротация — новый Client и
+повторное подключение приложения. См. [transport-v2.md](transport-v2.md).

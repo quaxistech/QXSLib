@@ -13,7 +13,7 @@ int main()
         auto db = qxs::db::open_sqlite({std::string(path)+"/journal.db"});
         if (db && qxs::db::Journal::initialize(*db))
         {
-            auto r = qxs::db::Journal::reserve(*db,"consumer-check",std::string(64,'a'));
+            auto r = qxs::db::Journal::reserve(*db,{"consumer-check",std::string(64,'a'),"consumer"});
             if (r && r->inserted && r->operation.state==qxs::db::OperationState::reserved) rc=0;
         }
     }

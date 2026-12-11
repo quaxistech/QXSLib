@@ -1,4 +1,8 @@
 #include "internal.hpp"
+#include <qxs/net/unix.hpp>
+#include <algorithm>
+#include <sys/file.h>
+#include <cstring>
 #include <boost/asio/post.hpp>
 #include <boost/asio/ip/v6_only.hpp>
 #include <openssl/ssl.h>
@@ -32,49 +36,121 @@ namespace qxs::server::detail
         static_cast<void>(cleanup());
         if (dir >= 0) static_cast<void>(::close(dir));
     }
-    Result<std::string> UnixPath::prepare(const std::string& path)
+    Result<std::string> UnixPath::prepare(const Options& options)
     {
+        const auto& path = options.unix_path;
         // Не принимаем abstract socket или относительный путь. Не удаляем
         // найденный socket автоматически: он может принадлежать живому процессу.
-        if (path.empty() || path.front() != '/' || path.find('\0') != std::string::npos ||
-            path.size() >= sizeof(sockaddr_un::sun_path))
+        if (!net::valid_unix_path(path))
             return std::unexpected(make_error_code(Errc::unsafe_socket_path));
         const auto slash = path.rfind('/');
         name = path.substr(slash + 1);
         if (name.empty() || name == "." || name == "..")
             return std::unexpected(make_error_code(Errc::unsafe_socket_path));
         const auto parent = slash == 0 ? std::string("/") : path.substr(0, slash);
-        dir = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        // O_NOFOLLOW на каждом компоненте, а не только на последнем.
+        dir = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (dir < 0) return std::unexpected(sys_error());
+        std::size_t first = 1;
+        while (first < parent.size())
+        {
+            const auto end = parent.find('/', first);
+            const auto component = parent.substr(first, end == parent.npos ? parent.npos : end - first);
+            const int next = ::openat(dir, component.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+            if (next < 0) return std::unexpected(sys_error());
+            static_cast<void>(::close(dir)); dir = next;
+            if (end == parent.npos) break;
+            first = end + 1;
+        }
         struct stat st{};
         if (::fstat(dir, &st) != 0) return std::unexpected(sys_error());
-        if (!S_ISDIR(st.st_mode) || st.st_uid != ::geteuid() || (st.st_mode & 0777) != 0700)
+        const auto permissions = st.st_mode & 0777;
+        const bool valid_mode = options.unix_group ?
+            ((permissions == 0750 || permissions == 0710) && st.st_gid == *options.unix_group) : permissions == 0700;
+        if (!S_ISDIR(st.st_mode) || st.st_uid != ::geteuid() || !valid_mode)
             return std::unexpected(make_error_code(Errc::unsafe_socket_path));
-        if (::fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0)
-            return std::unexpected(ec(std::errc::file_exists));
-        if (errno != ENOENT) return std::unexpected(sys_error());
-        // bind через /proc/self/fd удерживает именно открытый каталог.
-        // Клиент подключается по обычному исходному pathname. Для этого
-        // Linux-профиля /proc должен быть смонтирован.
+        // Все QXS listeners удерживают один lock до закрытия acceptor.
+        // Lock-файл никогда не удаляется, иначе два процесса могут взять
+        // flock на разных inode. Group не имеет write-доступа к directory.
+        const auto lock_name = name + ".lock";
+        const bool existing = ::fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0;
+        if (!existing && errno != ENOENT) return std::unexpected(sys_error());
+        bool previous_lock = true;
+        if (existing)
+        {
+            // Не создаём признак managed socket для чужого pathname.
+            lock_fd = ::openat(dir, lock_name.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+            if (lock_fd < 0 && errno == ENOENT) return std::unexpected(ec(std::errc::file_exists));
+        }
+        else
+        {
+            lock_fd = ::openat(dir, lock_name.c_str(), O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (lock_fd >= 0) previous_lock = false;
+            else if (errno == EEXIST) lock_fd = ::openat(dir, lock_name.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        }
+        if (lock_fd < 0) return std::unexpected(sys_error());
+        struct stat lock_stat{};
+        if (::fstat(lock_fd, &lock_stat) != 0) return std::unexpected(sys_error());
+        if (!S_ISREG(lock_stat.st_mode) || lock_stat.st_uid != ::geteuid() || lock_stat.st_nlink != 1 ||
+            (lock_stat.st_mode & 0777) != 0600) return std::unexpected(make_error_code(Errc::unsafe_socket_path));
+        if (::flock(lock_fd, LOCK_EX | LOCK_NB) != 0)
+        {
+            // Другой listener уже владеет этим именем, в том числе пока
+            // bind ещё не завершён. Блокировку не обходим и socket не
+            // удаляем даже при явно включённом stale recovery.
+            const auto error = sys_error();
+            if (error == std::errc::operation_would_block)
+                return std::unexpected(ec(std::errc::file_exists));
+            return std::unexpected(error);
+        }
         auto anchored = "/proc/self/fd/" + std::to_string(dir) + "/" + name;
         if (anchored.size() >= sizeof(sockaddr_un::sun_path))
             return std::unexpected(make_error_code(Errc::unsafe_socket_path));
+        if (::fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0)
+        {
+            // Не удаляем произвольный existing socket. Нужен прежний
+            // lock, явно разрешённое recovery и kernel ECONNREFUSED.
+            if (!options.unix_recover_stale || !previous_lock || !S_ISSOCK(st.st_mode) ||
+                st.st_uid != ::geteuid() || (st.st_mode & 0777) != (options.unix_group ? 0660 : 0600) ||
+                (options.unix_group && st.st_gid != *options.unix_group))
+                return std::unexpected(ec(std::errc::file_exists));
+            const int probe = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+            if (probe < 0) return std::unexpected(sys_error());
+            sockaddr_un address{}; address.sun_family = AF_UNIX;
+            std::memcpy(address.sun_path, anchored.c_str(), anchored.size() + 1);
+            const auto connected = ::connect(probe, reinterpret_cast<sockaddr*>(&address), sizeof(address));
+            const int reason = errno;
+            static_cast<void>(::close(probe));
+            if (connected == 0 || reason != ECONNREFUSED) return std::unexpected(ec(std::errc::file_exists));
+            struct stat again{};
+            if (::fstatat(dir, name.c_str(), &again, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISSOCK(again.st_mode) ||
+                again.st_dev != st.st_dev || again.st_ino != st.st_ino || again.st_uid != ::geteuid())
+                return std::unexpected(make_error_code(Errc::unsafe_socket_path));
+            if (::unlinkat(dir, name.c_str(), 0) != 0) return std::unexpected(sys_error());
+        }
+        else if (errno != ENOENT) return std::unexpected(sys_error());
+        // Linux procfs удерживает открытый directory inode до bind.
         return anchored;
     }
-    Result<void> UnixPath::claim()
+    Result<void> UnixPath::claim(const Options& options)
     {
         struct stat st{};
         if (::fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) return std::unexpected(sys_error());
         if (!S_ISSOCK(st.st_mode) || st.st_uid != ::geteuid())
             return std::unexpected(make_error_code(Errc::unsafe_socket_path));
         device = st.st_dev; inode = st.st_ino; owned = true;
-        // Никогда не меняем process-wide umask; каталог 0700 защищает
-        // промежуток между bind и chmod. Тот же UID считается доверенным.
-        if (::fchmodat(dir, name.c_str(), 0600, 0) != 0) return std::unexpected(sys_error());
+        // Устанавливаем group и mode до listen. Directory не writable
+        // для группы; никто не может заменить inode между fstat/chmod,
+        // кроме доверенного service UID/root. Process-wide umask не меняем.
+        if (options.unix_group && ::fchownat(dir, name.c_str(), static_cast<uid_t>(-1),
+            static_cast<gid_t>(*options.unix_group), AT_SYMLINK_NOFOLLOW) != 0) return std::unexpected(sys_error());
+        if (::fchmodat(dir, name.c_str(), options.unix_group ? 0660 : 0600, 0) != 0) return std::unexpected(sys_error());
         return {};
     }
     std::error_code UnixPath::cleanup() noexcept
     {
+        // Lock освобождается только после unlink/check; на всех путях.
+        struct Unlock { int& fd; ~Unlock() { if (fd >= 0) { static_cast<void>(::close(fd)); fd = -1; } } } unlock{lock_fd};
         if (!owned) return {};
         owned = false;
         struct stat st{};
@@ -135,12 +211,12 @@ namespace qxs::server::detail
         // Никакой DNS, connect или пользовательский callback здесь не выполняется.
         if (!options.unix_path.empty())
         {
-            auto path = unix_path_.prepare(options.unix_path);
+            auto path = unix_path_.prepare(options);
             if (!path) return std::unexpected(path.error());
             local_.emplace(strand);
             local_->open(Local());
             local_->bind(Local::endpoint(*path));
-            if (auto result = unix_path_.claim(); !result) return result;
+            if (auto result = unix_path_.claim(options); !result) return result;
             local_->listen(options.backlog);
             return {};
         }
@@ -268,16 +344,15 @@ namespace qxs::server::detail
     {
         // Проверяем фактического Linux peer непосредственно после accept.
         // Unix file permissions сами по себе не являются идентичностью.
-        struct ucred cred{};
-        socklen_t size = sizeof(cred);
-        if (::getsockopt(socket.native_handle(), SOL_SOCKET, SO_PEERCRED, &cred, &size) != 0)
-            throw std::system_error(sys_error());
-        if (size != sizeof(cred) || cred.uid != ::geteuid() || cred.pid < 0 ||
+        auto cred = net::unix_peer(socket.native_handle());
+        if (!cred) throw std::system_error(cred.error());
+        const bool allowed = options.unix_group ?
+            std::ranges::find(options.unix_allowed_uids, cred->uid) != options.unix_allowed_uids.end() : cred->uid == ::geteuid();
+        if (!allowed ||
             counters.active.load() >= options.max_connections || next_id_ == std::numeric_limits<std::uint64_t>::max())
         { counters.rejected.fetch_add(1); close_socket(socket); return false; }
         Peer peer; peer.id = next_id_++; peer.local = true;
-        peer.uid = static_cast<std::uint32_t>(cred.uid); peer.gid = static_cast<std::uint32_t>(cred.gid);
-        peer.pid = static_cast<std::uint32_t>(cred.pid);
+        peer.uid = cred->uid; peer.gid = cred->gid; peer.pid = cred->pid;
         register_session(make_local(shared_from_this(), std::move(peer), std::move(socket)));
         return true;
     }

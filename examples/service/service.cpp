@@ -168,7 +168,7 @@ namespace qxs::example
             const auto fingerprint=encoding::hex_encode(*digest);
             if (!fingerprint) return response(500,"internal error");
             auto j=s.journal->acquire(c); if (!j) return response(503,"journal unavailable");
-            auto reserved=db::Journal::reserve(*j,id,*fingerprint,c);
+            auto reserved=db::Journal::reserve(*j,{id,*fingerprint,{}},c);
             if (!reserved) return response(reserved.error().code==db::make_error_code(db::Errc::journal_conflict)?409U:503U,"reservation failed");
             if (reserved->operation.state==OperationState::confirmed)
             {

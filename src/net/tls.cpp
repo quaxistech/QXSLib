@@ -1,5 +1,9 @@
 #include <qxs/net/tls.hpp>
 #include <qxs/net/error.hpp>
+#include <qxs/secrets.hpp>
+#include <openssl/pem.h>
+#include <openssl/crypto.h>
+#include <filesystem>
 
 #include <boost/system/system_error.hpp>
 
@@ -17,6 +21,59 @@ namespace qxs::net
                 Errc::tls_setup_failed
             );
         }
+    }
+
+    namespace
+    {
+        bool identity_path(const std::string& path)
+        { return !path.empty() && path.size() <= 4096 && path.find('\0') == path.npos && std::filesystem::path(path).is_absolute(); }
+        Result<Url> identity_origin(const TlsIdentity& identity)
+        {
+            auto url = parse_url(identity.origin);
+            if (!url || !url->secure() || url->target() != "/" ||
+                !identity_path(identity.certificate_chain_file) || !identity_path(identity.private_key_file))
+                return std::unexpected(std::make_error_code(std::errc::invalid_argument));
+            return url;
+        }
+        Result<void> load_identity(SSL_CTX* context, const TlsIdentity& identity)
+        {
+            auto checked = identity_origin(identity);
+            if (!checked) return std::unexpected(checked.error());
+            // Секретный файл проверяется существующим модулем QXSLib.
+            // Не читаем PEM через API, способный вызвать интерактивный prompt.
+            auto key = qxs::read_secret_file(identity.private_key_file, 65536);
+            if (!key) return std::unexpected(key.error());
+            struct Cleanse { std::string& data; ~Cleanse() { OPENSSL_cleanse(data.data(), data.size()); } } cleanse{*key};
+            if (key->empty()) return std::unexpected(setup_error());
+            std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(key->data(), static_cast<int>(key->size())), BIO_free);
+            if (!bio) return std::unexpected(setup_error());
+            std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> private_key(
+                PEM_read_bio_PrivateKey(bio.get(), nullptr, [](char*, int, int, void*) -> int { return 0; }, nullptr), EVP_PKEY_free);
+            if (!private_key || SSL_CTX_use_certificate_chain_file(context, identity.certificate_chain_file.c_str()) != 1 ||
+                SSL_CTX_use_PrivateKey(context, private_key.get()) != 1 || SSL_CTX_check_private_key(context) != 1)
+                return std::unexpected(setup_error());
+            return {};
+        }
+    }
+    Result<void> check_tls_origin(const TlsClientOptions& options, const Url& url)
+    {
+        if (!options.identity) return {};
+        auto origin = identity_origin(*options.identity);
+        if (!origin) return std::unexpected(origin.error());
+        if (!url.secure() || !url.same_origin(*origin)) return std::unexpected(make_error_code(Errc::origin_denied));
+        return {};
+    }
+    Result<void> copy_tls_identity(SSL_CTX* destination, SSL_CTX* source) noexcept
+    {
+        if (!destination || !source) return std::unexpected(setup_error());
+        auto* cert = SSL_CTX_get0_certificate(source);
+        auto* key = SSL_CTX_get0_privatekey(source);
+        STACK_OF(X509)* chain = nullptr;
+        if (!cert || !key || SSL_CTX_get0_chain_certs(source, &chain) != 1 ||
+            SSL_CTX_use_certificate(destination, cert) != 1 || SSL_CTX_use_PrivateKey(destination, key) != 1 ||
+            (chain && SSL_CTX_set1_chain(destination, chain) != 1) || SSL_CTX_check_private_key(destination) != 1)
+            return std::unexpected(setup_error());
+        return {};
     }
 
     // ========================================================
@@ -144,6 +201,12 @@ namespace qxs::net
                 );
             }
 
+            if (options.identity)
+                if (auto loaded = load_identity(native, *options.identity); !loaded)
+                    return std::unexpected(loaded.error());
+            // Не переносим авторизацию через TLS session cache или 0-RTT.
+            SSL_CTX_set_session_cache_mode(native, SSL_SESS_CACHE_OFF);
+            SSL_CTX_set_options(native, SSL_OP_NO_TICKET);
             return context;
         }
         catch (const std::bad_alloc&)

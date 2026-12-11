@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)
-project(QXSLib VERSION 0.1.0 LANGUAGES CXX)
+project(QXSLib VERSION 0.2.0 LANGUAGES CXX)
 
 # Самостоятельная сборка включает компоненты и тесты. При add_subdirectory
 # родитель явно выбирает нужные компоненты; глобальные флаги не меняем.
@@ -154,6 +154,7 @@ if(QXSLIB_BUILD_NET)
         src/net/control.cpp
         src/net/resolver.cpp
         src/net/tls.cpp
+        src/net/unix.cpp
     )
     add_library(QXS::net ALIAS qxs_net)
     # Типы Boost.Asio и OpenSSL присутствуют в публичных заголовках Net.
@@ -208,6 +209,7 @@ if(QXSLIB_BUILD_WEBSOCKET)
         src/websocket/error.cpp
         src/websocket/plain.cpp
         src/websocket/tls.cpp
+        src/websocket/local.cpp
     )
     add_library(QXS::websocket ALIAS qxs_websocket)
     target_link_libraries(qxs_websocket PUBLIC QXS::net)
@@ -550,4 +552,17 @@ if(QXSLIB_BUILD_EXAMPLES OR _qxs_e2e)
             set_tests_properties(qxslib.integration_example PROPERTIES TIMEOUT 240)
         endif()
     endif()
+endif()
+
+# Настоящие IPC/mTLS клиенты против QXS::server. Сочетание всех трёх
+# сетевых модулей; isolated tests сохраняют исходное количество тестов.
+if(QXSLIB_BUILD_TESTS AND QXSLIB_BUILD_HTTP AND QXSLIB_BUILD_WEBSOCKET AND QXSLIB_BUILD_SERVER)
+    add_executable(qxslib_transport_v2_test tests/unit/transport_v2_test.cpp)
+    target_link_libraries(qxslib_transport_v2_test PRIVATE QXS::http QXS::websocket QXS::server)
+    set_target_properties(qxslib_transport_v2_test PROPERTIES CXX_EXTENSIONS OFF CXX_SCAN_FOR_MODULES OFF)
+    qxs_warnings(qxslib_transport_v2_test)
+    add_test(NAME qxslib.transport_v2 COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/transport_v2_fixture.py
+        $<TARGET_FILE:qxslib_transport_v2_test> ${QXSLIB_OPENSSL_EXECUTABLE})
+    set_tests_properties(qxslib.transport_v2 PROPERTIES TIMEOUT 90)
 endif()

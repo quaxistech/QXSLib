@@ -343,36 +343,40 @@ proxy protocol, X-Forwarded-For trust и SO_REUSEPORT.
 
 ```cpp
 qxs::server::Options options;
-options.unix_path = "/home/service/.local/run/qxs.sock";
-// Каталог создаёт оператор: mode 0700, owner == euid процесса.
+options.unix_path = "/run/my-service/service.sock";
+// По умолчанию: owner=euid, directory 0700, socket 0600, same UID.
+// Для межпользовательского профиля оператор создаёт directory 0750/0710,
+// owner=service UID, group=selected GID (не group-writable).
+options.unix_group = 1001;
+options.unix_allowed_uids = {1000, 1002}; // явный список Linux UID
 ```
 
-Только Linux pathname socket, абсолютный путь в пределах sun_path. Не abstract
-namespace. Port должен быть 0, TLS в этом режиме не используется. Каталог
-должен существовать, принадлежать эффективному UID, иметь mode 0700; его
-финальный компонент не должен быть symlink. `open(O_DIRECTORY|O_NOFOLLOW)`
-+ `fstat` проверяет открытый inode. `bind` через `/proc/self/fd/<dirfd>/<name>`
-закрепляет родительский каталог; нужен смонтированный procfs. Клиенты
-подключаются по исходному pathname. Не создаём каталог и не удаляем старый
-socket автоматически; оператор может проверить, что старый процесс завершён,
-и удалить stale socket вручную. Не трогаем чужие файлы, symlinks и sockets.
+Только абсолютный Linux pathname socket, без symlinks в компонентах,
+`.`/`..`, NUL, abstract namespace. TLS/port не используются. Directory
+принадлежит effective UID; в group profile GID обязан совпадать, права
+0750/0710, socket 0660. Default — 0700/0600. Directory не writable для
+клиентов. POSIX supplementary groups проверяются ядром при connect;
+SO_PEERCRED возвращает UID, effective GID, PID. Сервер дополнительно
+проверяет UID по allowlist. В default profile — только service UID.
+Никогда не авторизовать по PID одному, HTTP headers или заявленному client_id.
 
-После bind проверяется inode, владелец, mode socket устанавливается 0600.
-Process-wide umask не меняется. При остановке сравниваются device/inode,
-удаляется только совпавшее socket-имя; изменение имени/ошибка unlink
-диагностируется. Это безопасно при заявленной trust boundary: остальные
-процессы того же UID и root считаются доверенными, каталог и его ancestor
-configuration — административно доверенными. Нельзя обещать защиту от
-malicious same-UID/root, которые могут менять файлы, ptrace или socket paths.
-Если bind успешно создал pathname, но последующий stat не позволяет установить
-его identity, listen возвращает ошибку, а неизвестное имя не удаляется.
+Каталог открывается по компонентам через openat(O_NOFOLLOW), bind через
+/proc/self/fd удерживает inode. Group и mode устанавливаются до listen.
+Process-wide umask не меняется. Каждый listener удерживает flock на
+соседнем файле `.lock` (0600, owner=euid, одна hard link). Занятый
+flock означает занятое имя listener и возвращает `std::errc::file_exists`.
+Другие системные ошибки flock сохраняются. Default — не удалять existing
+pathname. При явном `unix_recover_stale=true` удаление
+допустимо только при ранее существовавшем lock, эксклюзивном flock,
+совпадающих owner/mode, kernel ECONNREFUSED и повторной проверке inode.
+Не трогаем чужие файлы, symlinks, active sockets; внешний процесс того же
+UID обязан соблюдать trust boundary. Lock-файл не удаляется. При остановке сравниваем device/inode,
+удаляем только созданный socket. Ancestors и same-UID/root доверенные;
+от них изоляция не гарантируется. Если inode не удалось установить,
+неизвестное имя не удаляется. Прикладной ACL остаётся обязанностью сервиса.
 
-Каждое accepted соединение проверяется `getsockopt(SO_PEERCRED)`: UID должен
-совпасть с `geteuid()`. В Request.peer есть uid/gid/pid, полученные ядром,
-не HTTP fields. PID может быть переиспользован, не авторизовать по PID одному.
-Unix socket предназначен для процессов одного service UID; не выдавать
-доступ другим пользователям сменой mode без изменения явно согласованной
-security policy. Доступ через браузер/TCP не превращается в Unix credentials.
+Клиенты QXS::http и QXS::websocket используют `net::UnixEndpoint`,
+проверяющий SO_PEERCRED сервера до отправки HTTP/upgrade.
 
 ## 7. Ресурсные ограничения и timeouts
 
@@ -483,7 +487,7 @@ Python fixture запускает production listener и два рабочих A
 | qxslib.server_plain | HTTP methods/HEAD/binary, encoded target, duplicate response fields, malformed framing, caps, slow read, async reply/epoch, keep-alive, invalid response, exceptions, WS auth/subprotocol, concurrent producers, fragmentation, ping/pong, queue, peer/local close, idle, invalid mask/UTF-8/size, drain |
 | qxslib.server_tls | Реальные HTTPS/WSS, CA/SAN, wrong host/untrusted, TLS shutdown, drain |
 | qxslib.server_mtls | Обязательный client cert, проверенная fingerprint, отсутствие client cert отклонено до HTTP |
-| qxslib.server_unix | Mode 0700/0600, SO_PEERCRED same UID, отказ existing/symlink/unsafe parent, HTTP/WS IPC, capacity, inode-safe cleanup и diagnostic |
+| qxslib.server_unix | Mode 0700/0600, default same UID; qxslib.transport_v2 дополнительно проверяет 0750/0660, explicit UID allowlist, IPC client peer verification, mTLS |
 | qxslib.server_pressure | Нечитающий peer, bounded write deadline, Delivery possibly_sent, abort active/queued, exactly one send completion |
 
 Тесты не проверяют межпользовательский SO_PEERCRED через смену UID без root,

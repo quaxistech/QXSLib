@@ -230,7 +230,7 @@ policies или изоляции приложений — отдельный Cli
 
 Proxy явно выключен (`CURLOPT_PROXY=""`, `NOPROXY="*"`), нет netrc,
 cookie engine, auto-auth negotiation, auto-referer, Alt-Svc, HSTS,
-автоматического redirect, Unix socket, SOCKS, CONNECT tunnel. HSTS
+автоматического redirect, SOCKS, CONNECT tunnel. Unix допускается только в отдельном local-only Client. HSTS
 выключается, если доступен. Alt-Svc не активируется на свежих Easy;
 в частности 8.10.1 отклоняет `CURLOPT_ALTSVC_CTRL=0` (не устанавливаем).
 
@@ -399,3 +399,30 @@ DNS-сервера. TCP listeners на 127.0.0.1 и 127.0.0.2 реальны. Т
 Проверять официальную документацию и конкретный исходный код при
 обновлении libcurl/OpenSSL. Не экстраполировать результаты локальных
 тестов на все платформы и версии зависимостей.
+
+## Unix HTTP и клиентский mTLS (0.2.0)
+
+```cpp
+qxs::http::Options options;
+options.local = qxs::net::UnixEndpoint{"/run/my-service/service.sock", 1000, std::nullopt};
+// Request URL: http://localhost/v1/health; обычные deadline/callback.
+// Не нужен EndpointPolicy для IP: сетевой маршрут отсутствует.
+```
+
+Local profile: один неизменяемый pathname и ожидаемый server UID/GID;
+без DNS, TCP, proxy, TLS, redirects и TCP fallback. URL только
+http://localhost/ с default port. libcurl OPENSOCKET допускает лишь
+AF_UNIX и точный pathname; PREREQ проверяет SO_PEERCRED на полученном
+сокете перед первым байтом HTTP. FRESH_CONNECT + FORBID_REUSE для local:
+OPENSOCKET не вызывается при reuse, поэтому дескриптор нельзя переносить
+между Easy. TCP/TLS pool не изменяется. Доставка/cancellation такие же.
+
+Для mTLS задайте `options.tls.identity = net::TlsIdentity{origin,
+certificate_chain_file, private_key_file}`. Origin — точный HTTPS origin
+с `/`; trust roots обязательны. Identity загружается один раз, private key
+из безопасного файла QXSLib, без интерактивного пароля. Другой origin и
+любой redirect запрещены. Curl получает отдельный SSL_CTX с тем же trust
+store и копией заранее загруженной identity. Один Client — одна identity;
+при ротации создать новый Client. Не передавать ключ в request headers.
+
+См. [docs/net.md](net.md), [docs/transport-v2.md](transport-v2.md).

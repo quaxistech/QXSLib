@@ -151,6 +151,14 @@ namespace qxs::server
         std::string address = "127.0.0.1";
         std::uint16_t port = 0;
         std::string unix_path;
+        // Без group: directory 0700, socket 0600, same effective UID.
+        // С group: directory owner=euid, group=gid, 0750/0710, socket
+        // 0660; UID должен быть в allowlist. Supplementary groups проверяет
+        // filesystem access Linux; SO_PEERCRED содержит только effective GID.
+        std::optional<std::uint32_t> unix_group{};
+        std::vector<std::uint32_t> unix_allowed_uids{};
+        // Восстановление только управляемого pathname после crash.
+        bool unix_recover_stale = false;
         std::optional<TlsOptions> tls;
         bool allow_non_loopback_plaintext = false;
         // Если список непустой, Host должен совпасть с одним из значений

@@ -199,7 +199,12 @@ def scenario(root, executable, mode, client, sockets=None):
             require(conn.execute("UPDATE qxs_operation_journal SET state=1 WHERE id='alpha' AND state=2").rowcount == 1,
                     "seed recovery state")
             h = hashlib.sha256(b"missing\n1\n2").hexdigest()
-            conn.execute("INSERT INTO qxs_operation_journal VALUES('missing',?,1,0,0)", (h,))
+            # Схема Journal v2: metadata входит в durable intent.
+            # Пример сервиса регистрирует пустые metadata. Здесь только
+            # test-only имитация ambiguous intent без внешнего evidence.
+            conn.execute(
+                "INSERT INTO qxs_operation_journal(id,fingerprint,state,created_ms,updated_ms,metadata) "
+                "VALUES('missing',?,1,0,0,'')", (h,))
     with running(command) as port:
         require(request(port, "/record", payload, key)[0] == 409, "uncertain replay")
         require(request(port, "/reconcile", b"alpha", key) == (200, total), "reconcile committed ledger")
